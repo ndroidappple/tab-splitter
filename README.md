@@ -13,11 +13,12 @@ bill splitter: a no-build web page, three Netlify Functions, and Claude reading 
    what the card was actually charged, adds who was there, and picks **itemized** or **even split**.
 2. **Everyone opens the tab's link** (`/t/<tab id>`), taps their name and claims what they had. Shared
    items split evenly among whoever claimed them. In an even split, people mark only what they skipped.
-3. **Everyone pays on Venmo.** The button opens Venmo with the amount and a note filled in. Their total
-   locks the moment they pay, so later changes on the tab can't move it.
+3. **Everyone pays back.** **Pay Nick** shows what they had, then opens Venmo, Cash App or PayPal with the
+   amount filled in (or copies the Zelle address). Their total locks the moment they pay, so later changes
+   on the tab can't move it. Closing a tab freezes the items, but anyone who still owes can still pay.
 4. **The host tidies up.** Anything nobody claimed shows as "not covered" until the host assigns it,
-   splits it across everyone who hasn't paid yet, or covers it. **Remind privately** shares a
-   link that opens straight to their own share (`?p=<person>`).
+   splits it across everyone who hasn't paid yet, or covers it. **Remind** shares a
+   link that opens straight to their own total, ready to pay (`?p=<person>&pay=1`).
 
 The host's controls sit behind a private host key in their link (`#h=<host key>`), saved on their
 phone. Nobody else can change the receipt, the people or the split.
@@ -46,6 +47,11 @@ flowchart LR
   that returns structured lines. If the items don't add up to the receipt's subtotal, Claude Sonnet 5
   rereads it; if both miss, the result comes back flagged for the host to fix. Reading stops for the
   month at a credit cap (`SCAN_CREDIT_CAP`, default 30), so a busy month can't run up the bill.
+- **Links that say what to do.** A shared link is just the link; Messages turns it into a card with a big
+  picture and a title like "Wild Tomato: pick your items, pay Nick" or "Anna, pay Nick $23.70 for Wild
+  Tomato". Link previews never run JavaScript, so a Netlify Edge Function writes the title and picture
+  into the page as it's served. If that fails, the plain page goes out instead. Messages saves the card
+  when it's sent, so an old message keeps its old title.
 - **A report for the host.** Each tab keeps an event log that phones never receive. `/api/report`
   turns it into milestones and metrics (time to settled, share paid within 2 hours, and so on) behind
   the "See the report" link in Tab settings.
@@ -85,6 +91,8 @@ Drives the real page through a whole tab on three simulated phones.
 | `public/index.html`, `public/app.mjs` | the page |
 | `public/split.mjs` | the split math, shared by the page and the server |
 | `netlify/lib/core.mjs`, `netlify/functions/tab.mjs` | the tab API at `/api/tab` |
+| `netlify/edge-functions/tab-link.mjs`, `netlify/lib/link-card.mjs` | the link preview card for `/t/<tab id>` |
+| `design/link-cards/*.svg` | the card pictures, rendered at 1200×630 to `public/cards/*.jpg` |
 | `netlify/lib/store.mjs` | Netlify Blobs storage (separate per deploy preview) |
 | `netlify/lib/read-receipt.mjs`, `netlify/lib/scan.mjs`, `netlify/functions/scan.mjs` | receipt reading at `/api/scan` |
 | `netlify/lib/report.mjs`, `netlify/functions/report.mjs` | the host's report at `/api/report` |

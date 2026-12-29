@@ -36,7 +36,7 @@ async function phone(path) {
   w.confirm = () => true;
   w.navigator.sendBeacon = (url, blob) => { blob.text().then((body) => serve(url, { method: 'POST', body })); return true; };
   const shared = [];
-  Object.defineProperty(w.navigator, 'share', { value: async ({ text }) => { shared.push(text); }, configurable: true });
+  Object.defineProperty(w.navigator, 'share', { value: async (what) => { shared.push(what); }, configurable: true });
   Object.assign(globalThis, { window: w, document: w.document, location: w.location, history: w.history, localStorage: w.localStorage, confirm: w.confirm });
   Object.defineProperty(globalThis, 'navigator', { value: w.navigator, configurable: true });
   globalThis.fetch = (url, init) => serve(String(url), init);
@@ -197,7 +197,8 @@ await step('Anna claims her pizza and cider, and shares the curds with Nick', as
   assert.ok(Math.abs(annaOwed - 4500 * 18009 / 14000) < 1);
   assert.match(anna.text('#dockIn'), new RegExp('\\$' + (annaOwed / 100).toFixed(2)));
 });
-await step('Review and pay opens Venmo with the exact amount, and coming back marks her paid', async () => {
+await step('the Pay button opens Venmo with the exact amount, and coming back marks her paid', async () => {
+  assert.equal(anna.text('#dockIn [data-act="mine"]'), 'Pay Nick');
   await anna.click('#dockIn [data-act="mine"]');
   const a = anna.$('#sheetBody a[data-act="pay"][data-how="venmo"]');
   assert.ok(a);
@@ -267,14 +268,39 @@ await step('Nick gives the Diet Coke to Ben and lets Ben’s remainder go', asyn
   const C = compute(raw());
   assert.equal(C.byId[pid('Ben')].settled, true);
 });
-await step('a private reminder names one person, their amount and their own link', async () => {
+await step('a private reminder is just their own link, with no message around it', async () => {
   // Re-open Ben's remainder as owed to test the wording, then undo
   await nick2.click(`[data-act="unpaid"][data-p="${pid('Ben')}"]`);
   await nick2.click(`[data-act="remind"][data-p="${pid('Ben')}"]`);
-  const msg = nick2.shared.at(-1);
-  assert.match(msg, /^Hi Ben!/);
-  assert.ok(msg.includes(`/t/${tabId}?p=${pid('Ben')}`));
-  assert.doesNotMatch(msg, /Anna/);
+  assert.deepEqual(nick2.shared.at(-1), { url: `https://tab.test/t/${tabId}?p=${pid('Ben')}&pay=1` });
+  await nick2.click('[data-act="remindall"]');
+  assert.deepEqual(nick2.shared.at(-1), { url: `https://tab.test/t/${tabId}?pay=1` });
+  await nick2.click('#dockIn [data-act="share"]');
+  assert.deepEqual(nick2.shared.at(-1), { url: `https://tab.test/t/${tabId}` });
+});
+await step('that link opens on Ben’s total, ready to pay, and only the first time', async () => {
+  const b = await phone(`/t/${tabId}?p=${pid('Ben')}&pay=1`);
+  assert.ok(b.$('#sheet[open] a[data-act="pay"][data-how="venmo"]'));
+  assert.equal(b.w.location.search, `?p=${pid('Ben')}`);
+  // A nudge doesn't know who is opening it, so it waits until they say.
+  const n = await phone(`/t/${tabId}?pay=1`);
+  assert.equal(n.$('#sheet[open]'), null);
+  await n.click(`[data-act="pick"][data-p="${pid('Ben')}"]`);
+  assert.ok(n.$('#sheet[open] a[data-act="pay"]'));
+  use(nick2);
+});
+await step('with no way to pay listed, the host is told and friends can still mark it paid; closing doesn’t lock them out', async () => {
+  await handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'setup', key: hostKey, venmo: '' }) }), store);
+  const host = await phone(`/t/${tabId}#h=${hostKey}`);
+  assert.match(host.text('#app'), /Friends can’t pay you from here yet/);
+  await handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'close', key: hostKey }) }), store);
+  const b = await phone(`/t/${tabId}?p=${pid('Ben')}`);
+  assert.match(b.text('#app'), /You can still pay Nick/);
+  await b.click('#dockIn [data-act="mine"]');
+  assert.equal(b.text('#sheetBody [data-act="other"]'), 'I paid Nick');
+  await handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'reopen', key: hostKey }) }), store);
+  await handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'setup', key: hostKey, venmo: 'nick-szambelan' }) }), store);
+  use(nick2);
 });
 await step('the host adds Cash App and keeps totals private: Ben sees only his own total and both ways to pay', async () => {
   await nick2.click('[data-act="settings"]');

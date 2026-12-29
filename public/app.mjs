@@ -118,6 +118,7 @@ const paidIt = () => me === HOST; // this phone is the person who paid (the host
 const payerYou = (you, them = esc(T.payer.name)) => (paidIt() ? you : them);
 let me = tabId ? store.get('tab-me:' + tabId) : null;
 const linkPerson = new URLSearchParams(location.search).get('p');
+let payLink = new URLSearchParams(location.search).has('pay'); // a reminder or nudge: open their total, ready to pay, once
 
 let DEVICE = store.get('tab-device');
 if (!DEVICE || !/^[a-z0-9]{4,24}$/.test(DEVICE)) { DEVICE = Math.random().toString(36).slice(2, 12).padEnd(10, '0'); store.set('tab-device', DEVICE); }
@@ -500,7 +501,7 @@ const people = () => peopleOf(T).filter((p) => !leaving.has(p.id));
 const compute_ = () => compute(viewT(), { isOut });
 const nameOf = (p) => (T.people[p] ? T.people[p].name : 'Someone');
 const showAll = () => isHost || !T.private; // friends see everyone's totals unless the host keeps them private
-function personalLink(p) { return `${location.origin}/t/${tabId}?p=${p}`; }
+const tabLink = (query = '') => `${location.origin}/t/${tabId}${query}`;
 
 function accept(st) {
   if (!st || typeof st.rev !== 'number') return;
@@ -584,7 +585,7 @@ function renderAll() {
   if (!T) return;
   if (!me && linkPerson && T.people[linkPerson]) setMe(linkPerson, true);
   const C = compute_();
-  $('#title').textContent = T.title || 'Tab';
+  $('#title').textContent = document.title = T.title || 'Tab';
   $('#subtitle').textContent = `${fmt(T.charge)} · paid by ${T.payer.name}${T.closed ? ' · closed' : ''}`;
   const mp = me && T.people[me];
   // Checks and highlights take the colour of whoever the taps are for.
@@ -597,7 +598,7 @@ function renderAll() {
   if (!mp) { renderJoin(C); $('#dock').hidden = true; if (sheet) closeSheet(); return; }
   if (!showAll()) view = 'items';
   let html = '';
-  if (T.closed) html += `<p class="banner ok">This tab is closed. Thanks, everyone.</p>`;
+  if (T.closed) html += canPay(C.byId[me]) ? `<p class="banner">This tab is closed to changes. You can still pay ${esc(T.payer.name)}.</p>` : `<p class="banner ok">This tab is closed. Thanks, everyone.</p>`;
   if (showAll()) {
     html += `<div class="seg" role="group" aria-label="View"><span class="seg-pill" style="--i:${view === 'people' ? 0 : 1}" aria-hidden="true"></span>
       <button type="button" data-act="view" data-v="people" aria-pressed="${view === 'people'}">${isHost ? 'Overview' : 'People'}</button>
@@ -608,6 +609,11 @@ function renderAll() {
   slidePill();
   renderDock(C);
   if (sheet) renderSheet(C);
+  if (payLink) {
+    payLink = false;
+    history.replaceState(history.state, '', location.pathname + location.search.replace(/[?&]pay=1$/, '')); // a reload shouldn't open it again
+    if (canPay(C.byId[me])) openSheet({ type: 'mine' });
+  }
   if (popAfter) { anim(app.querySelector(popAfter), [{ transform: 'scale(.82)' }, { transform: 'scale(1)' }], 'pop'); popAfter = null; }
 }
 // The switch's pill slides from where it was; the page under it changes at once.
@@ -766,6 +772,11 @@ function peoplePanel(C) {
   const others = C.res.filter((r) => r.p.id !== HOST && !leaving.has(r.p.id));
   let html = '';
 
+  if (isHost && !T.closed && !WAYS.some((k) => T.payer[k])) {
+    html += `<div class="card open-card"><div class="card-h"><h3>Friends can’t pay ${payerYou('you')} from here yet</h3></div>
+      <p class="note">Add ${payerYou('your', `${esc(T.payer.name)}’s`)} Venmo, Cash App, PayPal or Zelle and they’ll get a pay button with the amount filled in.</p>
+      <div class="acts"><button type="button" class="btn sm soft" data-act="settings">Add a way to pay</button></div></div>`;
+  }
   if (C.openItems.length || Math.abs(C.pool) > SLACK) {
     const n = C.openItems.length;
     html += `<div class="card open-card"><div class="card-h"><h3>${n ? `${plural(n, 'item')} not claimed yet` : 'Not covered yet'}</h3><b class="money">${fmt(C.pool)}</b></div>
@@ -815,14 +826,16 @@ function personCard(r) {
   if (!T.closed && !isHost) {
     if (p.id === me) {
       acts += `<button type="button" class="btn sm ghost" data-act="editdone">Edit my items</button>`;
-      if (r.owed > SLACK && !r.settled) acts += `<button type="button" class="btn sm soft" data-act="mine">Review and pay</button>`;
+      if (r.owed > SLACK && !r.settled) acts += `<button type="button" class="btn sm soft" data-act="mine">${payLabel()}</button>`;
     }
-  } else if (!T.closed) {
+  } else if (T.closed) { // someone can still pay after the tab closes, so the host can still confirm it
+    if (p.id !== HOST && p.paid != null && !p.ok) acts += `<button type="button" class="btn sm soft" data-act="confirm" data-p="${p.id}">Confirm ${fmt(p.paid)}</button>`;
+  } else {
     const owes = !r.settled && r.owed > SLACK;
     if (p.id !== HOST && p.paid != null && !p.ok) acts += `<button type="button" class="btn sm soft" data-act="confirm" data-p="${p.id}">Confirm ${fmt(p.paid)}</button>`;
     else if (p.id !== HOST && p.id !== me && owes) acts += `<button type="button" class="btn sm soft" data-act="remind" data-p="${p.id}">Remind</button>`;
     acts += `<button type="button" class="btn sm ghost" data-act="editfor" data-p="${p.id}">${p.id === me ? 'Edit my items' : 'Edit items'}</button>`;
-    if (p.id === me && !paidIt() && owes) acts += `<button type="button" class="btn sm soft" data-act="mine">Review and pay</button>`;
+    if (p.id === me && !paidIt() && owes) acts += `<button type="button" class="btn sm soft" data-act="mine">${payLabel()}</button>`;
     if (p.id !== HOST) {
       if (p.paid != null && !p.ok && owes && p.id !== me) more += `<button type="button" class="btn sm ghost" data-act="remind" data-p="${p.id}">Remind</button>`;
       if (owes) more += `<button type="button" class="btn sm ghost" data-act="markpaid" data-p="${p.id}">Mark paid</button>`;
@@ -875,6 +888,9 @@ function showDock(html, key, num) {
   requestAnimationFrame(step);
   anim(el, [{ transform: 'scale(1.08)' }, { transform: 'scale(1)' }], 'pop');
 }
+// Whether this phone's person has something to pay. A closed tab stops item changes, not payments.
+const canPay = (r) => me !== HOST && r.owed > SLACK;
+const payLabel = () => (T.payer.name.length <= 10 ? `Pay ${esc(T.payer.name)}` : 'Pay now');
 function renderDock(C) {
   if (editFor && T.people[editFor]) {
     const r = C.byId[editFor];
@@ -899,7 +915,7 @@ function renderDock(C) {
   } else {
     num = r.owed;
     left = `<span>${r.p.paid != null ? 'Still to pay' : 'Your total'}</span><strong class="money">${fmt(r.owed)}</strong><small>Tax and tip included</small>`;
-    right = T.closed ? '' : '<button type="button" class="btn glow" data-act="mine">Review and pay</button>';
+    right = `<button type="button" class="btn glow" data-act="mine">${payLabel()}</button>`;
   }
   showDock(`<div class="dock-sum" aria-live="polite">${left}</div>${right}`, 'p:' + me, num);
 }
@@ -1057,7 +1073,7 @@ const done = (label = 'Done') => `<button type="button" class="btn ghost wide" d
 // Pay buttons for each way the payer listed; the first is the main one.
 function payButtons(amt) {
   const ways = WAYS.filter((k) => T.payer[k]);
-  if (!ways.length) return `<p class="banner">${esc(T.payer.name)} didn’t list a way to pay. Pay them however you usually do, then record it.</p>`;
+  if (!ways.length) return `<p class="note center">${esc(T.payer.name)} hasn’t added Venmo or another app. Pay them however you usually do, then mark it here.</p><button type="button" class="btn wide" data-act="other">I paid ${esc(T.payer.name)}</button>`;
   return ways.map((k, n) => {
     const cls = `btn wide pay-btn${n ? ' ghost' : ''}`;
     if (k === 'zelle') return `<button type="button" class="${cls}" data-act="pay" data-how="zelle" data-amt="${amt}">Pay ${fmt(amt)} with Zelle</button><p class="note center">Zelle to ${esc(T.payer.zelle)}. Tapping copies it.</p>`;
@@ -1124,15 +1140,16 @@ function renderSheet(C) {
       <div class="sh-foot">${done()}</div></div>`);
   } else if (s.type === 'mine') {
     const r = C.byId[me];
-    let pay = '';
-    if (me !== HOST && r.owed > SLACK && !T.closed) {
-      pay = payButtons(r.owed) + `<button type="button" class="link" data-act="other">I paid another way</button>`;
+    let pay = '', rest = '';
+    if (canPay(r)) {
+      pay = `<div class="sh-foot pay-foot">${payButtons(r.owed)}</div>`;
+      if (WAYS.some((k) => T.payer[k])) rest = `<button type="button" class="link" data-act="other">I paid another way</button>`;
     }
-    if (me !== HOST && r.p.paid != null && !T.closed) pay += `<button type="button" class="link" data-act="unpaid-me">Undo my payment</button>`;
+    if (me !== HOST && r.p.paid != null) rest += `<button type="button" class="link" data-act="unpaid-me">Undo my payment</button>`;
     setHTML(b, `<div class="sh"><h2 id="sheetTitle">${me === HOST ? 'Your share' : 'Your total'} <span class="money">${fmt(r.total)}</span></h2>
       ${linesHtml(r)}
       ${r.p.paid != null && me !== HOST ? `<p class="banner ${r.owed <= SLACK ? 'ok' : ''} money">You’ve paid ${fmt(r.p.paid)}${r.p.waived ? `; ${esc(T.payer.name)} let ${fmt(r.p.waived)} go` : ''}${r.owed > SLACK ? `. ${fmt(r.owed)} left.` : '.'}</p>` : ''}
-      <div class="sh-foot">${pay}${done('Close')}</div></div>`);
+      ${pay}<div class="sh-foot">${rest}${done('Close')}</div></div>`);
   } else if (s.type === 'paycheck') {
     setHTML(b, `<div class="sh"><h2 id="sheetTitle">Did your ${wayName(s.how)} payment go through?</h2><p class="sub">Mark it so ${esc(T.payer.name)} knows you’re square.</p>
       <div class="sh-foot"><button type="button" class="btn wide" data-act="paidyes" data-amt="${s.amt}">Yes, I paid ${fmt(s.amt)}</button>${done('Not yet')}</div></div>`);
@@ -1209,25 +1226,23 @@ function editDone() {
 async function copyText(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); return true; } catch (e) { toast('Couldn’t copy. Long-press to copy it instead.'); return false; }
 }
-async function shareText(text, msg) {
-  if (navigator.share) { try { await navigator.share({ text }); return true; } catch (e) { if (e && e.name === 'AbortError') return false; } }
-  return copyText(text, msg || 'Copied. Paste it in a message.');
+/* Shares the bare link and nothing else. Messages turns it into a card whose title already says what to
+   do (netlify/lib/link-card.mjs), so words around it would only say it twice. */
+async function share(url, copied) {
+  if (navigator.share) { try { await navigator.share({ url }); return true; } catch (e) { if (e && e.name === 'AbortError') return false; } }
+  return copyText(url, copied);
 }
 function shareLink() {
   track('share_tapped');
-  shareText(`Splitting ${T.title || 'the tab'}. Tap your name, pick what you had, and pay ${T.payer.name} back: ${location.origin}/t/${tabId}`, 'Link copied. Paste it in the group chat.');
+  share(tabLink(), 'Link copied. Paste it in the group chat.');
 }
-function remind(pid) {
-  const r = compute_().byId[pid];
+function remind(pid) { // their own link: the card has their name and amount, and it opens on their total
   track('nudge_sent', { to: pid });
-  shareText(`Hi ${r.p.name}! For ${T.title || 'the tab'}, your share comes to ${fmt(r.owed)}, tax and tip included. Here’s your link to check it and pay: ${personalLink(pid)}`, 'Reminder copied. Send it to them directly.');
+  share(tabLink(`?p=${pid}&pay=1`), `${nameOf(pid)}’s link copied. Send it to them directly.`);
 }
 function remindAll() {
-  const C = compute_();
-  const owing = C.res.filter((r) => r.p.id !== HOST && !r.settled && r.owed > SLACK);
   track('nudge_sent');
-  const list = T.private ? '' : ` Still open: ${owing.map((r) => `${r.p.name} ${fmt(r.owed)}`).join(', ')}.`;
-  shareText(`Quick nudge for ${T.title || 'the tab'}: if you haven’t yet, tap your name and pay ${T.payer.name} back.${list} ${location.origin}/t/${tabId}`, 'Nudge copied. Paste it in the group chat.');
+  share(tabLink('?pay=1'), 'Link copied. Paste it in the group chat.');
 }
 function afterPay(amt, how) {
   track('pay_tapped', { amount: Math.round(amt) });

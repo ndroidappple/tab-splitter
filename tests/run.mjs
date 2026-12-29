@@ -147,6 +147,77 @@ await test('a closed tab refuses changes until the host reopens it', async () =>
   assert.equal((await post({ t, op: 'join', name: 'Late' })).status, 200);
 });
 
+await test('a closed tab still takes payments: whoever owes can pay and the host can confirm it', async () => {
+  const s = fakeStore();
+  const c = await post({ op: 'create', hostName: 'Nick', items: WILD, charge: 18009, people: ['Anna', 'Ben'] }, s);
+  const [anna, ben] = ['Anna', 'Ben'].map((n) => Object.entries(c.state.people).find(([, v]) => v.name === n)[0]);
+  await post({ t: c.id, op: 'slots', actor: anna, changes: [{ a: 'take', i: c.state.items[0].id, p: anna }] }, s);
+  await post({ t: c.id, op: 'close', key: c.hostKey }, s);
+  assert.equal((await post({ t: c.id, op: 'paid', p: anna, amount: 1500, how: 'venmo', actor: ben }, s)).status, 403, 'nobody can pay as someone else');
+  const paid = await post({ t: c.id, op: 'paid', p: anna, amount: 1500, how: 'venmo', actor: anna }, s);
+  assert.equal(paid.state.people[anna].paid, 1500);
+  assert.equal((await post({ t: c.id, op: 'confirm', p: anna, key: c.hostKey }, s)).state.people[anna].ok, true);
+  assert.equal((await post({ t: c.id, op: 'slots', actor: anna, changes: [{ a: 'take', i: c.state.items[1].id, p: anna }] }, s)).status, 400, 'items stay frozen');
+});
+
+// ---------- Link previews ----------
+{
+  const { cardFor } = await import('../netlify/lib/link-card.mjs');
+  const { default: tabLink } = await import('../netlify/edge-functions/tab-link.mjs');
+  const { readFileSync, existsSync } = await import('node:fs');
+  const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const s = fakeStore();
+  const c = await post({ op: 'create', title: 'Wild Tomato', hostName: 'Nick', venmo: 'nick', items: [{ name: 'Pizza', qty: 1, cents: 2000 }, { name: 'Beer', qty: 1, cents: 1000 }], charge: 3600, people: ['Anna'] }, s);
+  const anna = Object.entries(c.state.people).find(([, v]) => v.name === 'Anna')[0];
+  const T = () => s.raw(keyFor(c.id));
+  // Opens a link the way Netlify does: the plain page, with /api/tab on the same site.
+  const open = async (path, api = (req) => handle(req, s)) => {
+    const was = globalThis.fetch;
+    globalThis.fetch = (url) => api(new Request(String(url)));
+    try {
+      const res = await tabLink(new Request('https://splitty.test' + path), { next: async () => new Response(page, { headers: { 'content-type': 'text/html; charset=UTF-8', etag: '"plain"' } }) });
+      const html = await res.text();
+      return { res, html, og: (k) => (html.match(new RegExp(`<meta property="og:${k}" content="([^"]*)">`)) || [])[1] };
+    } finally { globalThis.fetch = was; }
+  };
+
+  await test('a link’s title says what to do next, as the tab moves along', async () => {
+    assert.deepEqual([cardFor(T()).title, cardFor(T()).picture], ['Wild Tomato: pick your items, pay Nick', 'claim']);
+    assert.equal(cardFor(T(), { pay: true }).title, 'Wild Tomato: pay Nick back', 'a nudge asks for the money');
+    assert.equal(cardFor(T(), { person: anna }).title, 'Wild Tomato: pick your items, pay Nick', 'nothing claimed, nothing to pay yet');
+    await post({ t: c.id, op: 'slots', actor: anna, changes: [{ a: 'take', i: c.state.items[0].id, p: anna }] }, s);
+    assert.deepEqual([cardFor(T(), { person: anna }).title, cardFor(T(), { person: anna }).picture], ['Anna, pay Nick $24.00 for Wild Tomato', 'pay']);
+    await post({ t: c.id, op: 'slots', key: c.hostKey, changes: [{ a: 'take', i: c.state.items[1].id, p: HOST }] }, s);
+    assert.equal(cardFor(T()).title, 'Wild Tomato: pay Nick back', 'everything is claimed');
+    await post({ t: c.id, op: 'paid', p: anna, amount: 2400, actor: anna }, s);
+    assert.equal(cardFor(T(), { person: anna }).title, 'Anna, you’re all set for Wild Tomato');
+    assert.deepEqual([cardFor(T()).title, cardFor(T()).picture], ['Wild Tomato: all settled up', 'done']);
+    assert.equal(cardFor({ ...T(), title: 'Tab' }).title, 'All settled up');
+    assert.equal(cardFor({ ...T(), title: 'Tab · Dec 29' }).title, 'Dec 29 tab: all settled up');
+  });
+  await test('the page leaves the server with that card in it, and the pictures exist', async () => {
+    const { res, html, og } = await open(`/t/${c.id}`);
+    assert.equal(og('title'), 'Wild Tomato: all settled up');
+    assert.equal(og('site_name'), 'Splitty');
+    assert.equal(og('image'), 'https://splitty.test/cards/done.jpg');
+    assert.equal(html.match(/<title>/g).length, 1);
+    assert.equal(html.match(/og:title/g).length, 1);
+    assert.match(html, /src="\/app\.mjs"/, 'the rest of the page is untouched');
+    assert.equal(res.headers.get('etag'), null);
+    for (const p of ['claim', 'pay', 'done']) assert.ok(existsSync(new URL(`../public/cards/${p}.jpg`, import.meta.url)));
+  });
+  await test('names can’t break out of the card', async () => {
+    await post({ t: c.id, op: 'setup', key: c.hostKey, title: '"><script>x</script> $& $1' }, s);
+    const { html, og } = await open(`/t/${c.id}`);
+    assert.equal(og('title'), '&quot;&gt;&lt;script&gt;x&lt;/script&gt; $&amp; $1: all settled up');
+    assert.doesNotMatch(html, /<script>x/);
+  });
+  await test('if the card can’t be made, the plain page still opens', async () => {
+    for (const api of [() => { throw new Error('down'); }, () => new Response('{}', { status: 500 }), () => new Response('{}')]) assert.equal((await open(`/t/${c.id}`, api)).html, page);
+    assert.equal((await open('/t/zzzzzzzzzz')).html, page, 'a tab that doesn’t exist');
+  });
+}
+
 await test('report needs the host key and reports the milestones', async () => {
   const no = await handleReport(new Request(`https://x/api/report?t=${t}&key=nope`), store);
   assert.equal(no.status, 403);

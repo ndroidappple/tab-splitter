@@ -179,7 +179,8 @@ export function apply(T, body, now = Date.now()) {
   if (!body || typeof body !== 'object') bad('Unknown action');
   const isHost = typeof body.key === 'string' && body.key.length > 0 && hash(body.key) === T.hostKeyHash;
   if (body.op === 'event') return phoneEvent(T, body, now);
-  if (T.closed && !(isHost && body.op === 'reopen')) bad('This tab is closed');
+  // Closing freezes the items and the people. Money can still come in: whoever owes can pay, and the host can confirm it.
+  if (T.closed && !['paid', 'unpaid', 'confirm'].includes(body.op) && !(isHost && body.op === 'reopen')) bad('This tab is closed');
   migrate(T);
   const before = summary(T);
   const r = change(T, body, now, isHost);
