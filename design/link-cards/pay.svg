@@ -1,9 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
   <!-- No words in the picture: Messages shows it at many sizes and prints the title itself. -->
   <rect width="1200" height="630" fill="#6E1A37"/>
-  <g opacity="1"><rect x="330" y="141" width="300" height="18" rx="9" fill="#FFFFFF"/><rect x="856" y="141" width="84" height="18" rx="9" fill="#FFFFFF"/></g><path transform="translate(252 118) scale(3.4)" d="M3 9.5l4 4L15 5" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="260" y="204" width="680" height="2" fill="#FFFFFF" opacity=".22"/>
-  <g opacity="1"><rect x="330" y="251" width="260" height="18" rx="9" fill="#FFFFFF"/><rect x="844" y="251" width="96" height="18" rx="9" fill="#FFFFFF"/></g><path transform="translate(252 228) scale(3.4)" d="M3 9.5l4 4L15 5" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="260" y="314" width="680" height="2" fill="#FFFFFF" opacity=".22"/>
-  <rect x="260" y="400" width="680" height="104" rx="26" fill="#FFFFFF"/><rect x="510" y="443" width="180" height="18" rx="9" fill="#6E1A37"/>
+  <circle cx="297" cy="150" r="33" fill="none" stroke="#FFFFFF" stroke-width="7"/><path d="M282 151L292 161L313 138" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" /><rect x="357" y="143" width="300" height="14" rx="7.0" fill="#FFFFFF" opacity="1"/><rect x="856" y="143" width="84" height="14" rx="7.0" fill="#FFFFFF" opacity="1"/><rect x="260" y="206" width="680" height="2" fill="#FFFFFF" opacity=".22"/>
+  <circle cx="297" cy="264" r="33" fill="none" stroke="#FFFFFF" stroke-width="7"/><path d="M282 265L292 275L313 252" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" /><rect x="357" y="257" width="260" height="14" rx="7.0" fill="#FFFFFF" opacity="1"/><rect x="844" y="257" width="96" height="14" rx="7.0" fill="#FFFFFF" opacity="1"/><rect x="260" y="320" width="680" height="2" fill="#FFFFFF" opacity=".22"/>
+  <rect x="260" y="400" width="680" height="104" rx="26" fill="#FFFFFF"/><rect x="510" y="445" width="180" height="14" rx="7.0" fill="#6E1A37" opacity="1"/>
 </svg>
