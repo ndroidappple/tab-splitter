@@ -386,9 +386,24 @@ body.focus .wrap{padding-top:calc(28px + env(safe-area-inset-top))}
 .bill-foot .btn{min-height:58px;font-size:19px;border-radius:18px}
 .bill-links{display:flex;justify-content:space-evenly;gap:8px;min-height:44px}
 .bill-links .link{color:var(--muted);font-weight:600}
-.btn.venmo{background:#008CFF;color:#FFFFFF;gap:14px;box-shadow:0 8px 22px rgb(0 140 255 / .28)}
-.btn.venmo:hover,.btn.venmo:active{background:#0080EA}
-.venmo-logo{height:19px;width:auto;padding-left:14px;border-left:1.5px solid rgb(255 255 255 / .45);box-sizing:content-box}
+
+/* Pay buttons wear the app's own colours, with its logo set apart from the words. */
+.btn.app-pay{gap:14px;min-height:58px;font-size:19px;border-radius:18px;box-shadow:none}
+.btn.app-pay .logo{flex:none;width:auto;box-sizing:content-box}
+.btn.app-pay svg.logo,.btn.app-pay .apple-text{padding-left:14px;border-left:1.5px solid color-mix(in srgb,currentColor 40%,transparent)}
+.btn.venmo{background:#008CFF;color:#FFFFFF}
+.btn.cashapp{background:#00E013;color:#000000}
+.btn.paypal{background:#003087;color:#FFFFFF}
+.btn.zelle{background:#6D1ED4;color:#FFFFFF}
+.btn.applecash{background:#000000;color:#FFFFFF}
+@media (prefers-color-scheme: dark){.btn.applecash{background:#FFFFFF;color:#000000}}
+.venmo-logo{height:19px}
+.cashapp-logo{height:24px}
+.paypal-logo{height:21px}
+.zelle-logo{height:39px}
+.apple-text{font-weight:600;line-height:24px}
+.app-pay + .note.center{margin:0 0 6px}
+.note.fine{font-size:11.5px;line-height:1.4;margin-top:14px;text-align:center}
 .paths{display:grid;gap:10px}
 .path{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;border:0;border-radius:18px;background:var(--field);padding:16px;cursor:pointer}
 .path b{font-size:16.5px}

@@ -382,7 +382,9 @@ await test('the host can offer Cash App, PayPal and Zelle as well as Venmo, and 
   const s = fakeStore();
   const c = await post({ op: 'create', hostName: 'Nick', venmo: '@nick', cashapp: '$NickS', paypal: 'https://paypal.me/nicks/', zelle: '(555) 123-4567', items: WILD, charge: 18009, people: ['Anna'] }, s);
   assert.equal(c.status, 200);
-  assert.deepEqual(c.state.payer, { name: 'Nick', venmo: 'nick', cashapp: 'NickS', paypal: 'nicks', zelle: '(555) 123-4567' });
+  assert.deepEqual(c.state.payer, { name: 'Nick', venmo: 'nick', cashapp: 'NickS', paypal: 'nicks', zelle: '(555) 123-4567', applecash: '' });
+  assert.equal((await post({ op: 'create', hostName: 'Nick', applecash: '+1 (555) 123-4567', items: WILD, charge: 18009 }, s)).state.payer.applecash, '+1 (555) 123-4567');
+  for (const applecash of ['nick@example.com', '555-1234', '5551234567"><b>']) assert.equal((await post({ op: 'create', hostName: 'Nick', applecash, items: WILD, charge: 18009 }, s)).status, 400, 'a phone number only');
   assert.equal(c.state.private, false);
   assert.equal((await post({ op: 'create', hostName: 'Nick', cashapp: '$123', items: WILD, charge: 18009 }, s)).status, 400, 'a cashtag needs a letter');
   assert.equal((await post({ op: 'create', hostName: 'Nick', zelle: 'not an address', items: WILD, charge: 18009 }, s)).status, 400);

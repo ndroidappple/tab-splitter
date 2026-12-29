@@ -61,8 +61,15 @@ function cleanZelle(v) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && !/^\d{10,11}$/.test(digits)) bad('Check the Zelle email or phone');
   return s;
 }
-const PAY_FIELDS = { venmo: cleanVenmo, cashapp: cleanCashtag, paypal: cleanPaypal, zelle: cleanZelle };
-const HOW = new Set(['venmo', 'cashapp', 'paypal', 'zelle', 'other']);
+function cleanAppleCash(v) {
+  if (v == null || v === '') return '';
+  if (typeof v !== 'string') bad('Check the Apple Cash phone number');
+  const s = v.trim().slice(0, 30);
+  if (!/^[\d\s().+-]+$/.test(s) || !/^\d{10,15}$/.test(s.replace(/\D/g, ''))) bad('Check the Apple Cash phone number');
+  return s;
+}
+const PAY_FIELDS = { venmo: cleanVenmo, cashapp: cleanCashtag, paypal: cleanPaypal, zelle: cleanZelle, applecash: cleanAppleCash };
+const HOW = new Set([...Object.keys(PAY_FIELDS), 'other']);
 const cents = (v, what, max = 10000000) => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < 0 || n > max) bad(`Check ${what}`);

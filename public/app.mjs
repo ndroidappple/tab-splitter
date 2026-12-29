@@ -1,6 +1,7 @@
 // The tab page: start a tab (host), assign or claim items, pay, and the host's panel.
 // The host comes first: they enter the receipt, assign what they know, and send the link for the rest.
 import { HOST, SLACK, PALETTE, compute, people as peopleOf, itemsTotal, tidyName, slotsOf, extrasParts } from './split.mjs';
+import { LOGOS } from './logos.mjs';
 import { installMotion, still, dur, ease, anim, collapse, EXIT_EASE, liveY, hold } from './motion.mjs';
 
 const API = '/api/tab';
@@ -86,19 +87,24 @@ const CHECK = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true
 const CHEV = '<svg class="go" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 /* ---------- Ways to get paid back ---------- */
-const WAYS = ['venmo', 'cashapp', 'paypal', 'zelle'];
+const WAYS = ['venmo', 'cashapp', 'paypal', 'zelle', 'applecash'];
+// Apple Cash is only on Apple's devices (an iPad says it's a Mac, but has a touch screen).
+const APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const waysHere = () => WAYS.filter((k) => T.payer[k] && (k !== 'applecash' || APPLE));
 const PAY = {
   venmo: { name: 'Venmo', field: 'Venmo username', pre: '@', ph: 'username', url: (h, c, note) => `https://venmo.com/${encodeURIComponent(h)}?txn=pay&amount=${dollars(c)}&note=${encodeURIComponent(note)}&audience=private` },
   cashapp: { name: 'Cash App', field: 'Cash App $cashtag', pre: '$', ph: 'cashtag', url: (h, c) => `https://cash.app/$${encodeURIComponent(h)}/${dollars(c)}` },
   paypal: { name: 'PayPal', field: 'PayPal.Me name', pre: 'paypal.me/', ph: 'name', url: (h, c) => `https://paypal.me/${encodeURIComponent(h)}/${dollars(c)}USD` },
   zelle: { name: 'Zelle', field: 'Zelle email or phone', pre: '', ph: 'you@example.com' },
+  // Apple has no link that starts a payment, so this opens Messages to the payer, where Apple Cash is under +.
+  applecash: { name: 'Apple Cash', field: 'Apple Cash phone number', pre: '', ph: '(555) 123-4567', url: (h) => { const d = h.replace(/\D/g, ''); return `sms:+${d.length === 10 ? '1' : ''}${d}`; } },
 };
 const wayName = (how) => (PAY[how] ? PAY[how].name : 'payment');
 // The fields for each way, in the setup step and in the host's settings.
 function payField(k, v, pre = '', label = PAY[k].field) {
   const w = PAY[k];
   return `<label class="f" for="${pre}${k}">${label}</label>
-    <div class="adorn">${w.pre ? `<span aria-hidden="true">${w.pre}</span>` : ''}<input id="${pre}${k}" class="in" value="${esc(v || '')}" placeholder="${w.ph}" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="80" ${k === 'zelle' ? 'inputmode="email"' : ''}></div>`;
+    <div class="adorn">${w.pre ? `<span aria-hidden="true">${w.pre}</span>` : ''}<input id="${pre}${k}" class="in" value="${esc(v || '')}" placeholder="${w.ph}" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="80" ${k === 'zelle' ? 'inputmode="email"' : k === 'applecash' ? 'inputmode="tel"' : ''}></div>`;
 }
 
 /* ---------- Where we are ---------- */
@@ -152,9 +158,9 @@ function online(ok) { $('#netbar').hidden = ok; }
 const profile = readJSON('tab-profile', {});
 const S = {
   step: 'photo', title: '', items: [], charge: '', tax: '', receipt: null, check: null, scan: null, busy: false, photo: null,
-  hostName: profile.name || '', venmo: profile.venmo || '', cashapp: profile.cashapp || '', paypal: profile.paypal || '', zelle: profile.zelle || '',
+  hostName: profile.name || '', venmo: profile.venmo || '', cashapp: profile.cashapp || '', paypal: profile.paypal || '', zelle: profile.zelle || '', applecash: profile.applecash || '',
   private: !!profile.private, people: [], mode: 'items',
-  paidBy: 'me', payer: { name: '', venmo: '', cashapp: '', paypal: '', zelle: '' }, // payer is used when someone else paid
+  paidBy: 'me', payer: { name: '', venmo: '', cashapp: '', paypal: '', zelle: '', applecash: '' }, // payer is used when someone else paid
 };
 const DRAFT = ['title', 'items', 'charge', 'tax', 'receipt', 'check', 'scan', 'hostName', ...WAYS, 'private', 'people', 'mode', 'paidBy', 'payer'];
 const hasDraft = (d) => d && ((d.items || []).some((it) => it.name || it.price) || (d.people || []).length);
@@ -322,9 +328,9 @@ function renderPeople() {
   const extra = WAYS.slice(1).some((k) => (other ? S.payer[k] : S[k]));
   const ways = other
     ? `${payField('venmo', S.payer.venmo, 'p_', 'Their Venmo username')}
-      <details class="more-ways" ${extra ? 'open' : ''}><summary>Cash App, PayPal or Zelle</summary>${WAYS.slice(1).map((k) => payField(k, S.payer[k], 'p_', `Their ${PAY[k].field}`)).join('')}</details>`
+      <details class="more-ways" ${extra ? 'open' : ''}><summary>Cash App, PayPal, Zelle or Apple Cash</summary>${WAYS.slice(1).map((k) => payField(k, S.payer[k], 'p_', `Their ${PAY[k].field}`)).join('')}</details>`
     : `${payField('venmo', S.venmo)}
-      <details class="more-ways" ${extra ? 'open' : ''}><summary>Cash App, PayPal or Zelle</summary>${WAYS.slice(1).map((k) => payField(k, S[k])).join('')}</details>`;
+      <details class="more-ways" ${extra ? 'open' : ''}><summary>Cash App, PayPal, Zelle or Apple Cash</summary>${WAYS.slice(1).map((k) => payField(k, S[k])).join('')}</details>`;
   const you = `<label class="f" for="hostName" style="margin-top:0">Your name</label><input id="hostName" class="in" value="${esc(S.hostName)}" maxlength="24" autocomplete="given-name" placeholder="Your name">`;
   app.innerHTML = `
     <h1>Who was there?</h1>
@@ -416,8 +422,8 @@ async function createTab() {
   const btn = document.querySelector('[data-act="create"]'); btn.disabled = true;
   try {
     const title = S.title.trim() || `Tab · ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-    const mine = Object.fromEntries(WAYS.map((k) => [k, S[k].trim()]));
-    const payer = other ? { hostName: S.payer.name.trim(), ...Object.fromEntries(WAYS.map((k) => [k, S.payer[k].trim()])), organizer: S.hostName.trim() } : { hostName: S.hostName.trim(), ...mine };
+    const mine = Object.fromEntries(WAYS.map((k) => [k, (S[k] || '').trim()]));
+    const payer = other ? { hostName: S.payer.name.trim(), ...Object.fromEntries(WAYS.map((k) => [k, (S.payer[k] || '').trim()])), organizer: S.hostName.trim() } : { hostName: S.hostName.trim(), ...mine };
     const d = await post({ op: 'create', title, ...payer, items, charge, tax, fees, people: S.people, mode: S.mode, private: S.private, device: DEVICE, scan: S.scan || 'typed' });
     // Your profile stays yours, even when the tab is for someone else.
     store.set('tab-profile', JSON.stringify({ name: S.hostName.trim(), ...mine, private: S.private }));
@@ -798,7 +804,7 @@ function peoplePanel(C) {
 
   if (isHost && !T.closed && !WAYS.some((k) => T.payer[k])) {
     html += `<div class="card open-card"><div class="card-h"><h3>Friends can’t pay ${payerYou('you')} from here yet</h3></div>
-      <p class="note">Add ${payerYou('your', `${esc(T.payer.name)}’s`)} Venmo, Cash App, PayPal or Zelle and they’ll get a pay button with the amount filled in.</p>
+      <p class="note">Add ${payerYou('your', `${esc(T.payer.name)}’s`)} Venmo, Cash App, PayPal, Zelle or Apple Cash and they’ll get a pay button with the amount filled in.</p>
       <div class="acts"><button type="button" class="btn sm soft" data-act="settings">Add a way to pay</button></div></div>`;
   }
   if (C.openItems.length || Math.abs(C.pool) > SLACK) {
@@ -891,7 +897,7 @@ function linesHtml(r) {
 const hasBill = (r) => me !== HOST && !!r && (r.total > 0 || r.p.paid != null);
 function billHtml(C) {
   const r = C.byId[me], name = esc(r.p.name), payer = esc(T.payer.name), owes = canPay(r);
-  const ways = WAYS.filter((k) => T.payer[k]);
+  const ways = waysHere();
   const already = (r.p.paid || 0), letGo = r.p.waived || 0;
   const top = owes ? `<h1><span>${already ? `${name}, you still owe ${payer}` : `${name}, you owe ${payer}`}</span><strong class="money">${fmt(r.owed)}</strong></h1>`
     : `<h1><span class="ok-text">✓ You’re all set, ${name}</span><strong class="money">${fmt(r.total)}</strong></h1>`;
@@ -903,7 +909,7 @@ function billHtml(C) {
     ${linesHtml(r)}${after ? `<ul class="lines after">${after}</ul>` : ''}${ask}
     <div class="bill-foot">${owes ? payButton(ways[0], r.owed) : ''}
       <div class="bill-links">${owes && ways.length ? '<button type="button" class="link" data-act="ways">Pay another way</button>' : ''}
-      <button type="button" class="link" data-act="wrong">Something wrong?</button></div></div></section>`;
+      <button type="button" class="link" data-act="wrong">Something wrong?</button></div>${owes && ways[0] === 'zelle' ? ZELLE_NOTICE : ''}</div></section>`;
 }
 function showBill() { view = 'bill'; fixing = false; editFor = null; editReturn = null; arrangement = null; renderAll(); window.scrollTo(0, 0); }
 
@@ -1116,17 +1122,17 @@ if (vv) { vv.addEventListener('resize', fitSheet); vv.addEventListener('scroll',
 }
 const done = (label = 'Done') => `<button type="button" class="btn ghost wide" data-act="close-sheet">${label}</button>`;
 
-/* Venmo's own wordmark (venmo.com/about/brand), white on their blue. Their rules: don't redraw it, don't use
-   the V on its own, and don't set it inside a sentence, so the words come first and the logo stands apart. */
-const VENMO = '<svg class="venmo-logo" viewBox="0 0 236 48" aria-hidden="true"><path fill="currentColor" d="M26.5 4.8c.8 1.8 1.4 4 1.4 7.2 0 5.8-4.1 14.4-7.5 19.9L16.8 3 2 4.4 8.8 45h16.9c7.5-9.8 16.6-23.7 16.6-34.4 0-3.3-.7-6-2.3-8.6L26.5 4.8zm54.2 8.8c0-6.6-4.8-11.4-13.3-11.4-15.5 0-23 13.4-23 26.1C44.4 38 49 45.8 62 45.8c5.1 0 10.3-1.1 13.7-2.7l1.8-12.2c-4.8 2.5-8.5 3.4-12.3 3.4-3.6 0-6.2-1.9-6.2-6.7 7.9-.1 21.7-3.3 21.7-14zm-21.4 6.3c.4-4.7 3.9-8 6.7-8 1.6 0 2.9.9 2.9 2.8 0 4-6.9 5.2-9.6 5.2zm54.3-17.7c-5.5 0-9.4 2.1-12.4 4.1l-.2-3.4H88.4L81.8 45h14.5l4.7-29.5c1.3-.7 3.1-1.5 5-1.5 1.4 0 2.6.4 2.6 2.3 0 .8-.2 2.2-.3 2.9L104.2 45h14.4l4.4-28.2c.3-1.5.5-3.7.5-5.3 0-5.6-2.6-9.3-9.9-9.3zm66.2 0c-5.3 0-9.3 1.6-13.4 4.6-1.5-2.7-4.5-4.6-9.1-4.8-5.2 0-9.1 2.1-12 4.2l-.4-3.5h-12.4l-6.6 42.1h14.5l4.6-29.5c1.3-.7 3.1-1.5 5-1.5 1.4 0 2.6.5 2.6 2.6 0 .5-.1 1.4-.2 2.1l-4.1 26.4h14.4l4.6-29.5c1.3-.7 3.1-1.5 4.9-1.5 1.4 0 2.6.5 2.6 2.6 0 .5-.1 1.4-.2 2.1L170.5 45h14.4l4.4-28.1c.3-1.5.5-3.7.5-5.3 0-5.6-2.6-9.4-10-9.4zm37 0c-16.2 0-23.2 12.4-23.2 25.7 0 10.1 4 18.1 16.3 18.1 16.6 0 23.5-13.6 23.5-26.7 0-9.9-4.4-17.1-16.6-17.1zm-4.9 32.5c-2.5 0-3.6-2.4-3.6-6.3 0-5.1 1.2-15.2 6.9-15.2 2.6 0 3.4 2.4 3.4 5.8 0 5.2-1.3 15.8-6.7 15.7z"/></svg>';
-// The button for one way to pay. With none listed, all there is to do is say you paid.
-function payButton(k, amt, ghost = '') {
-  if (!k) return `<p class="note center">${esc(T.payer.name)} hasn’t added Venmo or another app. Pay them however you usually do, then mark it here.</p><button type="button" class="btn wide" data-act="other">I paid ${esc(T.payer.name)}</button>`;
-  const cls = `btn wide pay-btn${ghost}`;
-  if (k === 'zelle') return `<button type="button" class="${cls}" data-act="pay" data-how="zelle" data-amt="${amt}">Pay ${fmt(amt)} with Zelle</button><p class="note center">Zelle to ${esc(T.payer.zelle)}. Tapping copies it.</p>`;
-  const link = `href="${PAY[k].url(T.payer[k], amt, T.title || 'Tab')}" target="_blank" rel="noopener" data-act="pay" data-how="${k}" data-amt="${amt}"`;
-  if (k === 'venmo') return `<a class="btn wide pay-btn venmo" ${link} aria-label="Pay ${fmt(amt)} with Venmo"><span>Pay ${fmt(amt)}</span>${VENMO}</a>`;
-  return `<a class="${cls}" ${link}>Pay ${fmt(amt)} with ${PAY[k].name}</a>`;
+// Zelle asks for this wherever its badge appears.
+const ZELLE_NOTICE = '<p class="note fine">Zelle, the Zelle related marks, and the color purple are registered trademarks or otherwise claimed by Early Warning Services, LLC.</p>';
+// The button for one way to pay, in that app's colours. With none listed, all there is to do is say you paid.
+function payButton(k, amt) {
+  const payer = esc(T.payer.name);
+  if (!k) return `<p class="note center">${T.payer.applecash ? `${payer} takes Apple Cash, which needs an iPhone.` : `${payer} hasn’t added Venmo or another app.`} Pay them however you usually do, then mark it here.</p><button type="button" class="btn wide" data-act="other">I paid ${payer}</button>`;
+  const shared = `class="btn wide pay-btn app-pay ${k}" data-act="pay" data-how="${k}" data-amt="${amt}" aria-label="Pay ${fmt(amt)} with ${PAY[k].name}"`;
+  const face = `<span class="money">Pay ${fmt(amt)}</span>${LOGOS[k]}`;
+  if (k === 'zelle') return `<button type="button" ${shared}>${face}</button><p class="note center">Copies ${esc(T.payer.zelle)}, to send with Zelle® in your bank app.</p>`;
+  if (k === 'applecash') return `<a ${shared} href="${esc(PAY[k].url(T.payer[k]))}">${face}</a><p class="note center">Opens Messages to ${payer}. Tap +, then Apple Cash.</p>`;
+  return `<a ${shared} href="${PAY[k].url(T.payer[k], amt, T.title || 'Tab')}" target="_blank" rel="noopener">${face}</a>`;
 }
 function tapPay(b) {
   const amt = Number(b.dataset.amt), how = b.dataset.how;
@@ -1199,8 +1205,9 @@ function renderSheet(C) {
     const r = C.byId[me];
     if (!canPay(r)) { closeSheet(); return; }
     setHTML(b, `<div class="sh"><h2 id="sheetTitle">Pay another way</h2>
-      <div class="sh-foot">${WAYS.filter((k) => T.payer[k]).slice(1).map((k) => payButton(k, r.owed, ' ghost')).join('')}
-      <button type="button" class="btn ghost wide" data-act="other">I already paid ${esc(T.payer.name)}</button>${done('Cancel')}</div></div>`);
+      <div class="sh-foot">${waysHere().slice(1).map((k) => payButton(k, r.owed)).join('')}
+      <button type="button" class="btn ghost wide" data-act="other">I already paid ${esc(T.payer.name)}</button>${done('Cancel')}</div>
+      ${T.payer.zelle ? ZELLE_NOTICE : ''}</div>`);
   } else if (s.type === 'wrong') {
     const row = (act, label, sub) => `<button type="button" class="list-row" data-act="${act}"><span class="grow"><b>${label}</b><small class="muted">${sub}</small></span>${CHEV}</button>`;
     setHTML(b, `<div class="sh"><h2 id="sheetTitle">Something wrong?</h2><div class="rows flat">

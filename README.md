@@ -14,8 +14,8 @@ bill splitter: a no-build web page, three Netlify Functions, and Claude reading 
 2. **Everyone opens the tab's link** (`/t/<tab id>`), taps their name and claims what they had. Shared
    items split evenly among whoever claimed them. In an even split, people mark only what they skipped.
 3. **Everyone pays back.** Tapping your name opens your bill and nothing else: what you had, tax, tip, the
-   total, and a Venmo button with the amount filled in. Cash App, PayPal and Zelle are under "Pay another
-   way"; "Something wrong?" leads to the items and the rest of the tab. Their total locks the moment they pay, so later changes
+   total, and a Venmo button with the amount filled in. Cash App, PayPal, Zelle and (on Apple devices)
+   Apple Cash are under "Pay another way"; Apple has no payment link, so that one opens Messages to the payer. "Something wrong?" leads to the items and the rest of the tab. Their total locks the moment they pay, so later changes
    on the tab can't move it. Closing a tab freezes the items, but anyone who still owes can still pay.
 4. **The host tidies up.** Anything nobody claimed shows as "not covered" until the host assigns it,
    splits it across everyone who hasn't paid yet, or covers it. **Remind** shares a
@@ -93,6 +93,7 @@ Drives the real page through a whole tab on three simulated phones.
 | File | What it does |
 | --- | --- |
 | `public/index.html`, `public/app.mjs` | the page |
+| `public/logos.mjs`, `public/logos/` | each payment app's official logo, with where it came from and its rules |
 | `public/split.mjs` | the split math, shared by the page and the server |
 | `netlify/lib/core.mjs`, `netlify/functions/tab.mjs` | the tab API at `/api/tab` |
 | `netlify/edge-functions/tab-link.mjs`, `netlify/lib/link-card.mjs` | the link preview card for `/t/<tab id>` |

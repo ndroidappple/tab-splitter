@@ -23,7 +23,7 @@ async function serve(url, init = {}) {
 }
 
 // Opens the page at `path` on a fresh "phone" and returns helpers for it.
-async function phone(path) {
+async function phone(path, userAgent) {
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => console.log('PAGE ERROR:', e.stack.split('\n').slice(0, 3).join(' | ')));
   const dom = new JSDOM(html, { url: 'https://tab.test' + path, virtualConsole: vc });
@@ -32,6 +32,7 @@ async function phone(path) {
   D.showModal = function () { this.setAttribute('open', ''); };
   D.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
   w.scrollTo = () => {};
+  if (userAgent) Object.defineProperty(w.navigator, 'userAgent', { value: userAgent });
   w.open = () => null;
   w.confirm = () => true;
   w.navigator.sendBeacon = (url, blob) => { blob.text().then((body) => serve(url, { method: 'POST', body })); return true; };
@@ -363,6 +364,20 @@ await step('the host adds Cash App and keeps totals private: Ben sees only his o
   nick2.$('#sPrivate').checked = false;
   await nick2.submit('#settingsForm');
   assert.equal(raw().private, false);
+});
+await step('Apple Cash opens Messages to the payer, and only Apple devices are offered it', async () => {
+  const setup = (f) => handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'setup', key: hostKey, ...f }) }), store);
+  await setup({ applecash: '(555) 123-4567', zelle: 'n@example.com' });
+  const ways = async (ua) => { const b = await phone(`/t/${tabId}?p=${pid('Ben')}`, ua); await b.click('#app [data-act="ways"]'); return b; };
+  const iphone = await ways('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)');
+  assert.equal(iphone.$('#sheetBody [data-how="applecash"]').getAttribute('href'), 'sms:+15551234567');
+  assert.ok(iphone.$('#sheetBody [data-how="cashapp"] svg.cashapp-logo') && iphone.$('#sheetBody [data-how="zelle"] img.zelle-logo'), 'each wears its own logo');
+  assert.match(iphone.text('#sheetBody'), /Early Warning Services/, 'the notice Zelle asks for');
+  const android = await ways('Mozilla/5.0 (Linux; Android 16)');
+  assert.equal(android.$('#sheetBody [data-how="applecash"]'), null);
+  assert.ok(android.$('#sheetBody [data-how="cashapp"]'));
+  await setup({ applecash: '', zelle: '' });
+  use(nick2);
 });
 await step('once everyone has paid and nothing is uncovered, the totals add up to the cent and the tab closes', async () => {
   const owed = compute(raw()).byId[pid('Ben')].owed;
