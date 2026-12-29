@@ -214,22 +214,22 @@ await test('tax and tip are split per person and every bill adds up to the cent'
   };
 
   await test('a link’s title says what to do next, as the tab moves along', async () => {
-    assert.deepEqual([cardFor(T()).title, cardFor(T()).picture], ['Wild Tomato: pick your items, pay Nick', 'claim']);
-    assert.equal(cardFor(T(), { pay: true }).title, 'Wild Tomato: pay Nick back', 'a nudge asks for the money');
-    assert.equal(cardFor(T(), { person: anna }).title, 'Wild Tomato: pick your items, pay Nick', 'nothing claimed, nothing to pay yet');
+    assert.deepEqual([cardFor(T()).title, cardFor(T()).picture], ['Wild Tomato — pick your items, pay Nick', 'claim']);
+    assert.equal(cardFor(T(), { pay: true }).title, 'Wild Tomato — pay Nick back', 'a nudge asks for the money');
+    assert.equal(cardFor(T(), { person: anna }).title, 'Wild Tomato — pick your items, pay Nick', 'nothing claimed, nothing to pay yet');
     await post({ t: c.id, op: 'slots', actor: anna, changes: [{ a: 'take', i: c.state.items[0].id, p: anna }] }, s);
     assert.deepEqual([cardFor(T(), { person: anna }).title, cardFor(T(), { person: anna }).picture], ['Anna, pay Nick $24.00 for Wild Tomato', 'pay']);
     await post({ t: c.id, op: 'slots', key: c.hostKey, changes: [{ a: 'take', i: c.state.items[1].id, p: HOST }] }, s);
-    assert.equal(cardFor(T()).title, 'Wild Tomato: see your share, pay Nick', 'everything is claimed');
+    assert.equal(cardFor(T()).title, 'Wild Tomato — see your share, pay Nick', 'everything is claimed');
     await post({ t: c.id, op: 'paid', p: anna, amount: 2400, actor: anna }, s);
     assert.equal(cardFor(T(), { person: anna }).title, 'Anna, you’re all set for Wild Tomato');
-    assert.deepEqual([cardFor(T()).title, cardFor(T()).picture], ['Wild Tomato: all settled up', 'done']);
+    assert.deepEqual([cardFor(T()).title, cardFor(T()).picture], ['Wild Tomato — all settled up', 'done']);
     assert.equal(cardFor({ ...T(), title: 'Tab' }).title, 'All settled up');
-    assert.equal(cardFor({ ...T(), title: 'Tab · Dec 29' }).title, 'Dec 29 tab: all settled up');
+    assert.equal(cardFor({ ...T(), title: 'Tab · Dec 29' }).title, 'Dec 29 tab — all settled up');
   });
   await test('the page leaves the server with that card in it, and the pictures exist', async () => {
     const { res, html, og } = await open(`/t/${c.id}`);
-    assert.equal(og('title'), 'Wild Tomato: all settled up');
+    assert.equal(og('title'), 'Wild Tomato — all settled up');
     assert.equal(og('site_name'), 'Apiece');
     assert.equal(og('image'), 'https://apiece.test/cards/done.jpg');
     assert.equal(html.match(/<title>/g).length, 1);
@@ -270,7 +270,7 @@ await test('tax and tip are split per person and every bill adds up to the cent'
     await post({ t: c.id, op: 'paid', p: anna, amount: 2400, actor: anna }, s);
     await post({ t: c.id, op: 'setup', key: c.hostKey, title: '"><script>x</script> $& $1' }, s);
     const { html, og } = await open(`/t/${c.id}`);
-    assert.equal(og('title'), '&quot;&gt;&lt;script&gt;x&lt;/script&gt; $&amp; $1: all settled up');
+    assert.equal(og('title'), '&quot;&gt;&lt;script&gt;x&lt;/script&gt; $&amp; $1 — all settled up');
     assert.doesNotMatch(html, /<script>x/);
   });
   await test('if the card can’t be made, the plain page still opens', async () => {

@@ -10,7 +10,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 const fmt = (c) => '$' + (c / 100).toFixed(2);
 
 const ALT = {
-  claim: 'A list with two lines ticked',
+  claim: 'A receipt with every line ticked',
   pay: 'Two ticked lines above a button',
   done: 'A tick',
 };
@@ -21,7 +21,7 @@ export function cardFor(T, { person, pay } = {}) {
   const payer = T.payer.name;
   // Tabs nobody named are called "Tab" or "Tab · Dec 29".
   const name = !T.title || T.title === 'Tab' ? '' : T.title.replace(/^Tab · (.+)$/, '$1 tab');
-  const lead = (what) => (name ? `${name}: ${what}` : what[0].toUpperCase() + what.slice(1));
+  const lead = (what) => (name ? `${name} — ${what}` : what[0].toUpperCase() + what.slice(1));
   const forTab = name ? ` for ${name}` : '';
   const description = `${payer} paid ${fmt(T.charge)}. No app or account needed.`;
   const card = (picture, title, names) => ({ picture, title, description, names });

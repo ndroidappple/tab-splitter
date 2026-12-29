@@ -50,7 +50,7 @@ flowchart LR
   rereads it; if both miss, the result comes back flagged for the host to fix. Reading stops for the
   month at a credit cap (`SCAN_CREDIT_CAP`, default 30), so a busy month can't run up the bill.
 - **Links that say what to do.** A shared link is just the link; Messages turns it into a card with a
-  picture and a title like "Wild Tomato: pick your items, pay Nick" and everyone's name (up to 12, then "+N more"), or "Anna, pay Nick $23.70 for Wild
+  picture and a title like "Wild Tomato — pick your items, pay Nick" and everyone's name (up to 12, then "+N more"), or "Anna, pay Nick $23.70 for Wild
   Tomato". Link previews never run JavaScript, so a Netlify Edge Function writes the title and picture
   into the page as it's served. If that fails, the plain page goes out instead. Messages saves the card
   when it's sent, so an old message keeps its old title. The names are labels: a card is one link, so
