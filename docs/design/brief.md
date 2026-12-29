@@ -41,7 +41,9 @@ Each screen answers three questions, always in the same places:
 
 1. **What is this?** The title: "What did you have?", "Phil owes you".
 2. **What do I do?** The line under it: "Tap everything you had."
-3. **What happens next?** The button: "Review and pay", "Remind Phil". Never "Continue" or "OK".
+3. **What happens next?** The button: "Review and pay", "Send Phil their bill". Never "Continue" or "OK".
+
+**Say exactly what the tap does.** If it opens a menu, copies something or only makes a note, the words say so: "Add a photo" (camera, library or files), "Copy Nick's Zelle", "Unmark as paid". What a friend has told the app isn't a fact until the payer confirms it, so it reads "says they paid". Before adding a label, read what its handler does.
 
 The number always has a label under it, and never counts something that might not be true yet (what nobody has
 picked isn't "owed"). When there's nothing left to do, the screen says that too. The host's screen changes with

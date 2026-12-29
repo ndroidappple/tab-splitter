@@ -19,7 +19,7 @@ bill splitter: a no-build web page, three Netlify Functions, and Claude reading 
    Apple Cash are under "Pay another way"; Apple has no payment link, so that one opens Messages to the payer. "Something wrong?" leads to the items and the rest of the tab. Their total locks the moment they pay, so later changes
    on the tab can't move it. Closing a tab freezes the items, but anyone who still owes can still pay.
 4. **The host tidies up.** Anything nobody claimed shows as "not covered" until the host assigns it,
-   splits it across everyone who hasn't paid yet, or covers it. **Remind** shares a
+   splits it across everyone who hasn't paid yet, or covers it. **Send their bill** shares a
    link that opens straight to their own bill (`?p=<person>`).
 
 The host's controls sit behind a private host key in their link (`#h=<host key>`), saved on their
@@ -33,7 +33,7 @@ flowchart LR
   Friends["Friends' phones"] -->|claim, mark paid| API
   Friends -->|pay| Venmo
   API <-->|conditional writes| Blobs[("Netlify Blobs")]
-  Host -->|See the report| Report["/api/report"]
+  Host -->|Activity as raw data| Report["/api/report"]
   Report --> Blobs
 ```
 
@@ -59,7 +59,7 @@ flowchart LR
   left of the card charge, so every bill adds up. With no tax entered it stays one "Tax, fees and tip" line.
 - **A report for the host.** Each tab keeps an event log that phones never receive. `/api/report`
   turns it into milestones and metrics (time to settled, share paid within 2 hours, and so on) behind
-  the "See the report" link in Tab settings.
+  the "activity as raw data" link in the tab's settings.
 - **No framework, no build step.** The page is plain HTML and ES modules served from `public/`. The
   only dependencies are `@netlify/blobs` and `@resvg/resvg-wasm` (draws the link picture).
 

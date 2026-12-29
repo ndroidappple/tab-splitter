@@ -72,7 +72,9 @@ const iid = (name) => raw().items.find((i) => i.name === name).id;
 // ---------- Nick starts the tab by typing the receipt ----------
 const nick = await phone('/');
 await step('start screen offers a photo or typing', async () => {
-  assert.match(nick.text('main'), /Take a photo of the receipt/);
+  assert.match(nick.text('main'), /Start with a photo of the receipt/);
+  assert.equal(nick.text('#dockIn label[for="photo"]'), 'Add a photo', 'it covers the camera, the library and files');
+  assert.equal(nick.$('#photo').hasAttribute('capture'), false);
   await nick.click('[data-act="type"]');
   assert.equal(nick.w.document.querySelectorAll('.ie').length, 2);
 });
@@ -80,7 +82,7 @@ await step('Back, in the header, steps back a screen and is hidden on the start 
   assert.equal(nick.$('#backBtn').hidden, false, 'shown on Check the receipt');
   await nick.click('#backBtn');
   await nick.settle();
-  assert.match(nick.text('main'), /Take a photo of the receipt/);
+  assert.match(nick.text('main'), /Start with a photo of the receipt/);
   assert.equal(nick.$('#backBtn').hidden, true, 'hidden on the start screen');
   await nick.click('[data-act="type"]');
   assert.equal(nick.w.document.querySelectorAll('.ie').length, 2, 'the lines are still there');
@@ -248,9 +250,9 @@ await step('the Pay button opens Venmo with the exact amount, and coming back ma
   const p = raw().people[pid('Anna')];
   assert.equal(p.paid, annaOwed);
   assert.equal(p.lock, annaOwed);
-  assert.match(anna.text('main'), /You and Nick are square/);
+  assert.match(anna.text('main'), /You and Nick are square.*Nick can see you marked it paid/);
   await anna.click('main [data-act="wrong"], #dockIn [data-act="wrong"]');
-  assert.match(anna.text('#sheetBody'), /Undo my payment/);
+  assert.match(anna.text('#sheetBody'), /Unmark as paid.*doesn’t move any money/);
   await anna.click('#sheetBody [data-act="close-sheet"]');
   assert.ok(raw().log.some((e) => e.type === 'pay_tapped' && e.person === pid('Anna')));
 });
@@ -284,8 +286,8 @@ await step('Ben’s personal link opens straight to his bill, and he can fix his
 });
 await step('"I paid another way" records $40, not the full amount', async () => {
   await ben.click('#dockIn [data-act="mine"]');
-  await ben.click('#dockIn [data-act="ways"]');
-  await ben.click('#sheetBody [data-act="other"]');
+  assert.equal(ben.$('#dockIn [data-act="ways"]'), null, 'only Venmo is listed, so there is no other way to offer');
+  await ben.click('#dockIn [data-act="other"]');
   ben.$('#amount').value = '40';
   await ben.submit('#amountForm');
   const p = raw().people[pid('Ben')];
@@ -374,7 +376,11 @@ await step('Apple Cash opens Messages to the payer, and only Apple devices are o
   const ways = async (ua) => { const b = await phone(`/t/${tabId}?p=${pid('Ben')}`, ua); await b.click('#dockIn [data-act="ways"]'); return b; };
   const iphone = await ways('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)');
   assert.equal(iphone.$('#sheetBody [data-how="applecash"]').getAttribute('href'), 'sms:+15551234567');
-  assert.match(iphone.text('#sheetBody'), /Pay with Cash App.*Pay with Zelle.*copies n@example\.com/);
+  assert.match(iphone.text('#sheetBody'), /Pay with Cash App.*Copy Nick’s Zelle.*Open Messages for Apple Cash/);
+  // Copying an address isn't paying: don't ask whether it went through until they've been to their bank app
+  await iphone.click('#sheetBody [data-how="zelle"]');
+  await tick(1700);
+  assert.doesNotMatch(iphone.text('#sheetBody'), /go through\?/);
   const android = await ways('Mozilla/5.0 (Linux; Android 16)');
   assert.equal(android.$('#sheetBody [data-how="applecash"]'), null);
   assert.ok(android.$('#sheetBody [data-how="cashapp"]'));
@@ -390,6 +396,11 @@ await step('once everyone has paid and nothing is uncovered, the totals add up t
   if (Math.abs(C.pool) > 1) { await nick2.click('[data-act="pool"][data-v="spread"]'); C = compute(raw()); }
   assert.equal(C.res.reduce((s, r) => s + r.total, 0) + C.pool, 18009);
   assert.equal(C.allPaid, true, JSON.stringify({ pool: C.pool, res: C.res.map((r) => [r.p.name, r.total, r.owed, r.settled]) }));
+  // Anna marked herself paid, so it's her word until Nick confirms it
+  assert.match(nick2.text('main'), /Anna says they’ve paid.*Marked paid, not confirmed yet/);
+  assert.doesNotMatch(nick2.text('main'), /Everyone’s square/);
+  await nick2.click('#dockIn [data-act="confirm"]');
+  assert.match(nick2.text('main'), /Everyone’s square/);
   await nick2.click('[data-act="close"]');
   await nick2.click('#sheetBody [data-act="close-yes"]');
   assert.equal(raw().closed, true);

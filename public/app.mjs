@@ -235,11 +235,13 @@ function renderStart() {
   const recent = readJSON('tab-recent', []).filter((x) => x && /^[a-z0-9]{10}$/.test(x.id));
   const d = readJSON('tab-draft', null);
   const has = hasDraft(d);
+  // The phone's own menu offers the camera, the photo library and files, so the button names what all three do.
+  // (No `capture`: it would open the camera only, and plenty of receipts are already in someone's photos.)
   page({
-    id: 'photo', h: 'Split the bill', sub: 'Take a photo of the receipt. Everyone picks what they had and pays you back.',
+    id: 'photo', h: 'Split the bill', sub: 'Start with a photo of the receipt. Everyone picks what they had and pays you back.',
     html: `${has ? `<h2 data-key="h-draft">Not finished</h2><ul class="rows" data-key="draft"><li class="line"><span class="nm">${esc(d.title || 'Your last receipt')}</span><button type="button" class="text" data-act="discard">Discard</button><button type="button" class="text strong" data-act="resume">Continue</button></li></ul>` : ''}
       ${recent.length ? `<h2 data-key="h-recent">Your tabs</h2><ul class="rows">${recent.map((x) => `<li data-key="r${x.id}"><a class="line" href="/t/${x.id}"><span class="nm">${esc(x.title)}<small>${new Date(x.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${x.host ? ', you paid' : x.payer ? `, ${esc(x.payer)} paid` : ''}</small></span><span class="n">${fmt(x.charge || 0)}</span>${CHEV}</a></li>`).join('')}</ul>` : ''}`,
-    go: '<input id="photo" type="file" accept="image/*" class="sr" aria-label="Photo of the receipt"><label class="btn" data-key="go" for="photo"><span>Take a photo</span></label>',
+    go: '<input id="photo" type="file" accept="image/*" class="sr" aria-label="Photo of the receipt"><label class="btn" data-key="go" for="photo"><span>Add a photo</span></label>',
     under: '<button type="button" class="text" data-act="type">Type it in instead</button>',
   });
 }
@@ -247,7 +249,7 @@ function renderStart() {
 // While it's read: your own photo with a light passing over it, so the wait is spent looking at the thing being read.
 function renderReading() {
   page({
-    id: 'reading', h: 'Reading the receipt', sub: S.warming ? 'It’s been a while, so this can take up to a minute.' : 'This takes a few seconds.',
+    id: 'reading', h: 'Reading the receipt', sub: S.warming ? 'This is slower than usual. It can take a minute or so.' : 'This takes a few seconds.',
     html: `<div class="reading" data-key="reading">${S.preview ? `<img src="${S.preview}" alt="">` : ''}<i aria-hidden="true"></i></div>`,
     under: S.warming ? '<button type="button" class="text" data-act="type">Type it in instead</button>' : '',
   });
@@ -369,7 +371,7 @@ function renderReview() {
       </ul>
       <div id="reviewWarn" role="status">${warn ? `<p class="note strong">${warn}</p>` : ''}</div>
       ${notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
-      <div class="links">${S.photo ? '<button type="button" class="text" data-act="photo">See the photo</button>' : ''}${S.tax || S.askTax ? '' : '<button type="button" class="text" data-act="addtax">Show tax separately</button>'}<button type="button" class="text" data-act="restart">Start over</button></div>`,
+      <div class="links">${S.photo ? '<button type="button" class="text" data-act="photo">See the photo</button>' : ''}${S.tax || S.askTax ? '' : '<button type="button" class="text" data-act="addtax">Add the tax</button>'}<button type="button" class="text" data-act="restart">Start over</button></div>`,
     go: goBtn('Next: add people', 'toPeople'),
     under: canTip && !S.tip && !(tip > 0) && has && S.auto ? '<button type="button" class="text" data-act="totip">No tip yet. <b>Add one</b></button>' : '',
   });
@@ -417,7 +419,7 @@ function renderPeople() {
     id: 'people', h: 'Who was there?', sub: 'Add who you can. Anyone you miss can add themselves.',
     html: `<form id="addForm" class="addrow" autocomplete="off"><label class="sr" for="addName">Add people</label><input id="addName" class="in" placeholder="Name, or several with commas" maxlength="200" enterkeyhint="done" autocapitalize="words"><button class="text strong" type="submit">Add</button></form>
       <ul class="rows" id="chips">${S.people.map((n, k) => `<li class="line" data-key="n-${esc(n.toLowerCase())}"><span class="nm">${esc(n)}</span><button type="button" class="text" data-act="delname" data-k="${k}" aria-label="Remove ${esc(n)}">Remove</button></li>`).join('')}</ul>
-      ${groups.length || known.length ? `<h2 data-key="h-known">From last time</h2><ul class="rows">
+      ${groups.length || known.length ? `<h2 data-key="h-known">People you’ve split with</h2><ul class="rows">
         ${groups.map((c) => `<li data-key="c-${esc(c.id)}"><button type="button" class="line" data-act="addcrew" data-id="${esc(c.id)}"><span class="nm">${esc(c.names.slice(0, 3).join(', '))}${c.names.length > 3 ? ` and ${c.names.length - 3} more` : ''}</span><span class="act">Add all</span></button></li>`).join('')}
         ${known.map((n) => `<li data-key="n-${esc(n.toLowerCase())}"><button type="button" class="line" data-act="addknown" data-n="${esc(n)}"><span class="nm">${esc(n)}</span><span class="act">Add</span></button></li>`).join('')}</ul>` : ''}
       <h2 data-key="h-payee">${other ? 'Who gets paid back' : 'How you get paid back'}</h2>
@@ -557,11 +559,11 @@ let payReturn = null; // { amt, how } while someone is off paying
 const leaving = new Set(); // people the host removed, hidden while Undo is offered; sent when it goes
 /* Undo for a payment: marking paid undoes with "unpaid"; undoing a payment puts the same amount back.
    Offered only when that gets the person back exactly as they were. */
-const undoPaid = (p) => (T.people[p] && T.people[p].paid == null ? () => act({ op: 'unpaid', p }, 'Payment undone') : undefined);
+const undoPaid = (p) => (T.people[p] && T.people[p].paid == null ? () => act({ op: 'unpaid', p }, 'No longer marked as paid') : undefined);
 function undoUnpaid(p) {
   const was = T.people[p];
   if (!was || !was.paid || was.waived || (was.ok && !isHost)) return undefined;
-  return () => act({ op: 'paid', p, amount: was.paid, how: 'other' }, 'Payment put back');
+  return () => act({ op: 'paid', p, amount: was.paid, how: 'other' }, 'Marked as paid again');
 }
 function removePerson(p) {
   const name = nameOf(p);
@@ -704,7 +706,7 @@ function renderAll() {
   const mp = me && T.people[me];
   const btn = $('#meBtn');
   btn.hidden = !mp;
-  if (mp) { btn.textContent = `You’re ${mp.name}`; }
+  if (mp) { btn.textContent = `You’re ${mp.name}`; btn.setAttribute('aria-label', `You’re ${mp.name}. Change`); }
   if (mp && !landed) { landed = true; if (!isHost) view = hasBill(C.byId[me]) ? 'bill' : 'items'; }
   if (mp && view === 'bill' && !hasBill(C.byId[me])) view = isHost ? 'people' : 'items';
   if (view === 'people' && !showAll()) view = 'items';
@@ -718,7 +720,7 @@ function renderAll() {
 function joinPage(C) {
   const names = people().filter((p) => p.id !== HOST || isHost);
   return {
-    id: 'join', h: 'Who are you?', sub: `${esc(T.payer.name)} paid for ${forWhat()}. ${names.length ? 'Tap your name.' : 'Add your name to start.'}`,
+    id: 'join', h: 'Who are you?', sub: `${esc(T.payer.name)} paid for ${forWhat()}. ${names.length ? 'Tap your name.' : T.closed ? 'This tab is closed, so nobody new can join.' : 'Add your name to start.'}`,
     html: `<ul class="rows names">${names.map((p) => {
       const r = C.byId[p.id];
       return `<li data-key="p-${p.id}"><button type="button" class="line name-btn" data-act="pick" data-p="${p.id}"><span class="nm">${esc(p.name)}</span>${p.paid != null && r.owed <= SLACK ? '<span class="who">Paid</span>' : ''}${CHEV}</button></li>`;
@@ -739,6 +741,7 @@ function itemsPage(C) {
   const even = T.mode === 'even', t = who(), r = C.byId[t], mine = t === me, payer = esc(T.payer.name);
   const strip = isHost && !T.closed ? `<div class="tabs" role="group" aria-label="Whose items" data-key="tabs">${people().map((p) => `<button type="button" data-act="assignto" data-p="${p.id}" aria-pressed="${p.id === t}">${p.id === me ? 'You' : esc(p.name)}</button>`).join('')}</div>` : '';
   const sub = T.closed ? 'This tab is closed, so items can’t change.'
+    : r.locked ? `${mine ? 'You’ve' : `${esc(nameOf(t))} has`} already paid, so changes here won’t move ${mine ? 'your' : 'their'} total.`
     : even ? `It’s split evenly. Tap anything ${mine ? 'you' : 'they'} didn’t have.`
       : !mine ? 'Tap to add or take off.' : isHost ? 'Tap your own, then tap a name to pick for them.' : `${paidIt() ? 'You' : payer} paid. Tap everything you had.`;
   const owes = t !== HOST && r.p.paid != null;
@@ -795,9 +798,9 @@ function statusOf(r) {
   const p = r.p;
   if (p.id === HOST) return ['', r.lines.length || T.closed || T.pool ? 'paid the bill' : 'paid, not picked yet'];
   if (p.waived && r.settled) return ['mine', p.paid ? `paid ${fmt(p.paid)}, rest let go` : 'let go'];
-  if (p.paid != null && r.owed <= SLACK) return ['mine', 'paid'];
+  if (p.paid != null && r.owed <= SLACK) return p.ok ? ['mine', 'paid'] : ['', p.id === me ? 'marked paid' : 'says they paid']; // the tick waits for the payer's word
   if (p.paid != null) return ['', `still owes ${fmt(r.owed)}`];
-  if (!r.total) return ['theirs', p.here ? 'picking now' : 'not here yet'];
+  if (!r.total) return ['theirs', p.here ? 'opened it, not picked yet' : 'hasn’t opened it yet'];
   return ['', p.id === me ? 'owe' : 'owes'];
 }
 
@@ -811,16 +814,21 @@ function hostPage(C) {
   const idle = !C.byId[HOST].lines.length; // whoever paid hasn't picked their own yet
   const fresh = !T.closed && !T.pool && (T.mode === 'even' ? !others.some((r) => r.p.paid != null) : !T.items.some((it) => C.info[it.id].ent.length));
   const you = (p) => (p.id === me ? 'You' : esc(p.name));
+  const done_ = others.filter((r) => r.locked).map((r) => you(r.p)); // their totals can't move any more
+  const unsure = others.filter((r) => r.p.paid > 0 && !r.p.ok); // friends who say they've paid; nobody has checked
   // What's owed so far, never what nobody has picked: some of that will turn out to be the payer's own.
-  const at = { id: T.closed ? 'host-closed' : 'host', hero: owed || loose, label: owed > SLACK ? `${payerYou('Owed to you', `Owed to ${payer}`)}${loose > SLACK ? ` so far. ${fmt(loose)} isn’t picked yet` : ''}` : loose > SLACK ? 'Not picked yet' : 'Left to collect' };
-  if (T.closed) Object.assign(at, { h: 'This tab is closed', sub: owing.length ? `${few(owing.map((r) => you(r.p)))} can still pay.` : 'Everything’s settled.', go: '<a class="btn" data-key="go" href="/"><span>Start a new tab</span></a>', under: '<button type="button" class="text" data-act="reopen">Reopen this one</button>' });
-  else if (fresh) Object.assign(at, { h: 'Show this to the table', sub: T.mode === 'even' ? 'They scan it, tap their name and see their share.' : 'They scan it, tap their name and pick what they had.', hero: null, go: goBtn('Send the link instead', 'share'), under: T.mode === 'even' ? '' : '<button type="button" class="text" data-act="view" data-v="items">Pick for everyone yourself</button>' });
+  const at = { id: T.closed ? 'host-closed' : 'host', hero: owed || loose, label: owed > SLACK ? `${payerYou('Owed to you', `Owed to ${payer}`)}${loose > SLACK ? ` so far. ${fmt(loose)} isn’t picked yet` : ''}` : loose > SLACK ? (T.closed ? 'Never picked' : 'Not picked yet') : 'Left to collect' };
+  if (T.closed) Object.assign(at, { h: 'This tab is closed', sub: owing.length ? `${few(owing.map((r) => you(r.p)))} can still pay.` : loose > SLACK ? 'Some of it was never picked.' : unsure.length ? 'Not every payment has been confirmed.' : 'Everything’s settled.', go: '<a class="btn" data-key="go" href="/"><span>Start a new tab</span></a>', under: '<button type="button" class="text" data-act="reopen">Reopen this one</button>' });
+  else if (fresh) Object.assign(at, { h: 'Show this to the table', sub: T.mode === 'even' ? `They scan it, ${others.length ? 'tap' : 'add'} their name and see their share.` : `They scan it, ${others.length ? 'tap' : 'add'} their name and pick what they had.`, hero: null, go: goBtn(sends() ? 'Send the link instead' : 'Copy the link instead', 'share'), under: T.mode === 'even' ? '' : '<button type="button" class="text" data-act="view" data-v="items">Pick for everyone yourself</button>' });
   else if (n && !waiting.length && idle) Object.assign(at, { h: paidIt() ? 'Your turn to pick' : `What did ${payer} have?`, sub: paidIt() ? 'Everyone else has picked. Now tap what you had.' : `Everyone else has picked. Now pick for ${payer}.`, go: goBtn(paidIt() ? 'Pick what you had' : `Pick for ${payer}`, 'editfor', `data-p="${HOST}"`), under: `<button type="button" class="text" data-act="pool" data-v="spread">${paidIt() ? 'I had nothing. Split what’s left' : 'Split what’s left'}</button>` });
-  else if (n && waiting.length) Object.assign(at, { h: `Waiting on ${few(waiting.map((r) => (r.p.id === me ? 'you' : esc(r.p.name))))}`, sub: waiting.length === 1 && waiting[0].p.id === me ? 'You haven’t picked yet.' : 'They haven’t picked yet.', go: goBtn('Send the link', 'share'), under: `${idle ? `<button type="button" class="text strong" data-act="editfor" data-p="${HOST}">${paidIt() ? 'Pick what you had' : `Pick for ${payer}`}</button>` : ''}<button type="button" class="text" data-act="qr">Show the code</button>` });
-  else if (loose > SLACK) Object.assign(at, { h: n ? `${plural(n, 'item')} nobody picked` : 'Some of it isn’t covered', sub: n > 1 ? 'Say who had them, split them, or cover them.' : n ? 'Say who had it, split it, or cover it.' : 'Split it, or cover it.', go: goBtn(n > 1 ? 'Split them between everyone' : 'Split it between everyone', 'pool', 'data-v="spread"'), under: `<button type="button" class="text" data-act="pool" data-v="cover">${payerYou('I’ll cover it', `${payer} covers it`)}</button>` });
+  else if (n && waiting.length) Object.assign(at, { h: `Waiting on ${few(waiting.map((r) => (r.p.id === me ? 'you' : esc(r.p.name))))}`, sub: waiting.length === 1 && waiting[0].p.id === me ? 'You haven’t picked yet.' : 'They haven’t picked yet.', go: goBtn(sends() ? 'Send the link' : 'Copy the link', 'share'), under: `${idle ? `<button type="button" class="text strong" data-act="editfor" data-p="${HOST}">${paidIt() ? 'Pick what you had' : `Pick for ${payer}`}</button>` : ''}<button type="button" class="text" data-act="qr">Show the code</button>` });
+  else if (loose > SLACK) Object.assign(at, { h: n ? `${plural(n, 'item')} nobody picked` : 'Some of it isn’t covered', sub: `${n > 1 ? 'Say who had them, split them, or cover them.' : n ? 'Say who had it, split it, or cover it.' : 'Split it, or cover it.'}${done_.length ? ` ${few(done_)} already paid, so a split leaves them out.` : ''}`, go: goBtn(`Split ${n > 1 ? 'them' : 'it'} between ${done_.length ? 'the rest of you' : 'everyone'}`, 'pool', 'data-v="spread"'), under: `<button type="button" class="text" data-act="pool" data-v="cover">${payerYou('I’ll cover it', `${payer} covers it`)}</button>` });
   else if (owing.length) {
     const one = owing.length === 1 && owing[0].p, verb = owing.length === 1 && one.id !== me ? 'owes' : 'owe';
-    Object.assign(at, { h: `${few(owing.map((r) => you(r.p)))} ${verb} ${payerYou('you')}`, sub: one && one.id === me ? 'Pay your part to finish.' : 'Everything’s picked. All that’s left is paying.', go: one ? (one.id === me ? goBtn(payLabel(), 'mine') : goBtn(`Remind ${esc(one.name)}`, 'remind', `data-p="${one.id}"`)) : goBtn('Remind everyone', 'remindall') });
+    Object.assign(at, { h: `${few(owing.map((r) => you(r.p)))} ${verb} ${payerYou('you')}`, sub: one && one.id === me ? 'Pay your part to finish.' : `Everything’s ${T.mode === 'even' || T.pool ? 'split' : 'picked'}. All that’s left is paying.`, go: one ? (one.id === me ? goBtn(payLabel(), 'mine') : goBtn(sends() ? `Send ${esc(one.name)} their bill` : `Copy ${esc(one.name)}’s bill link`, 'remind', `data-p="${one.id}"`)) : goBtn(sends() ? 'Send a reminder link' : 'Copy a reminder link', 'remindall') });
+  } else if (unsure.length) {
+    const next = unsure[0].p;
+    Object.assign(at, { h: `${few(unsure.map((r) => esc(r.p.name)))} ${unsure.length === 1 ? 'says' : 'say'} they’ve paid`, sub: `${paidIt() ? 'Check that the money arrived' : `Check with ${payer}`}, then confirm.`, hero: unsure.reduce((s, r) => s + r.p.paid, 0), label: 'Marked paid, not confirmed yet', go: goBtn(`Confirm ${esc(next.name)}’s ${fmt(next.paid)}`, 'confirm', `data-p="${next.id}"`), under: '<button type="button" class="text" data-act="close">Close the tab</button>' });
   } else Object.assign(at, { h: 'Everyone’s square', sub: `Nothing left to collect.${T.pool === 'cover' ? ` ${payerYou('You', payer)} covered what nobody picked.` : ''}`, go: goBtn('Close the tab', 'close') });
 
   const row = (a, label) => `<li><button type="button" class="line" data-act="${a}"><span class="nm">${label}</span>${CHEV}</button></li>`;
@@ -836,7 +844,7 @@ function hostPage(C) {
     <h2 data-key="h-tab">This tab</h2><ul class="rows" data-key="tab-acts">
       ${T.closed ? '' : row('qr', 'Show the code')}
       ${`<li><button type="button" class="line" data-act="view" data-v="items"><span class="nm">${T.closed ? 'See the items' : 'Pick or change items'}</span>${CHEV}</button></li>`}
-      ${owing.length && !T.closed ? row('remindall', 'Remind everyone who owes') : ''}
+      ${owing.length && !T.closed ? row('remindall', sends() ? 'Send a reminder link' : 'Copy a reminder link') : ''}
       ${row('settings', 'Name, payment and privacy')}
       ${/^deploy-preview-/.test(location.hostname) ? `<li><a class="line" href="${LIVE}/t/${tabId}#h=${encodeURIComponent(hostKey)}"><span class="nm">Open on the live site</span>${CHEV}</a></li>` : ''}
       ${T.closed ? '' : row('close', 'Close the tab')}</ul>`;
@@ -865,18 +873,18 @@ function personRow(r) {
   const acts = [];
   if (isHost && !T.closed) {
     if (isMe && !paidIt() && owes) acts.push(btn(payLabel(), 'mine', 'strong'));
-    if (p.id !== HOST && !isMe && owes) acts.push(btn('Remind', 'remind', 'strong'));
+    if (p.id !== HOST && !isMe && owes) acts.push(btn(sends() ? 'Send their bill' : 'Copy their bill link', 'remind', 'strong'));
     acts.push(btn('Change items', 'editfor'));
     if (p.id !== HOST) {
       if (owes) acts.push(btn('Mark paid', 'markpaid'));
       if (p.paid != null && r.owed > SLACK) acts.push(btn(`Let the ${fmt(r.owed)} go`, 'waive'));
-      if (p.paid != null) acts.push(btn('Undo payment', 'unpaid'));
+      if (p.paid != null) acts.push(btn('Unmark as paid', 'unpaid'));
       if (p.id !== T.organizer) acts.push(btn(`Remove ${esc(p.name)}`, 'remove', 'warn'));
     }
   } else if (isMe && !isHost && !T.closed) acts.push(btn('Change what I had', 'editdone'));
   return `<li class="person ${cls}" data-key="p-${p.id}"><details class="pc" data-p="${p.id}" ${openCards.has(p.id) ? 'open' : ''}>
     <summary>${TICK}<span class="nm">${name}</span><span class="who">${status}</span>${r.total ? `<span class="n">${fmt(r.total)}</span>` : ''}</summary>
-    ${lines}${r.locked ? '<p class="note">Locked when they paid, so later changes won’t move it.</p>' : ''}${acts.length ? `<div class="links">${acts.join('')}</div>` : ''}</details>
+    ${lines}${r.locked ? `<p class="note">Locked when ${p.paid ? `${isMe ? 'you' : 'they'} paid` : 'it was let go'}, so later changes won’t move it.</p>` : ''}${acts.length ? `<div class="links">${acts.join('')}</div>` : ''}</details>
     ${unsure ? `<button type="button" class="text strong confirm" data-act="confirm" data-p="${p.id}">Got ${isMe ? 'your' : `${esc(p.name)}’s`} ${fmt(p.paid)}? Confirm</button>` : ''}</li>`;
 }
 
@@ -903,8 +911,8 @@ function billPage(C) {
   const wrong = '<button type="button" class="text" data-act="wrong">Something wrong?</button>';
   if (!owes) {
     return {
-      id: showLines ? 'paid-lines' : 'paid', cls: showLines ? '' : 'calm', h: `You and ${payer} are square ${TICK}`, sub: 'Nothing left to do.', hero: r.total,
-      label: `Paid for ${forWhat()}`,
+      id: showLines ? 'paid-lines' : 'paid', cls: showLines ? '' : 'calm', h: `You and ${payer} are square ${TICK}`, sub: `${paid ? `${payer} ${r.p.ok ? 'has confirmed it' : 'can see you marked it paid'}. ` : ''}Nothing left to do.`, hero: r.total,
+      label: letGo ? `${payer} let ${fmt(letGo)} of this go` : `Paid for ${forWhat()}`,
       html: `${showLines ? lines : ''}<div class="links" data-key="links"><button type="button" class="text" data-act="lines">${showLines ? 'Hide what you had' : 'See what you had'}</button>${wrong}</div>`,
       under: '<a class="text" href="/">Split a bill of your own</a>',
     };
@@ -914,7 +922,7 @@ function billPage(C) {
   return {
     id: 'bill', h: `You owe ${payer}`, sub: `For ${forWhat()}.${note ? ` ${note}` : ''}`, hero: r.owed, label: paid ? `Left after the ${fmt(paid)} you paid` : 'Tax and tip included',
     html: `${lines}${open && !T.closed && !T.pool ? `<p class="note" data-key="open">${plural(open, 'item')} on the tab ${open === 1 ? 'isn’t' : 'aren’t'} picked. Had one? <button type="button" class="text strong" data-act="fixitems">Add it</button></p>` : ''}`,
-    go: go_, under: `${ways.length ? '<button type="button" class="text" data-act="ways">Pay another way</button>' : ''}${wrong}`,
+    go: go_, under: `${ways.length > 1 ? '<button type="button" class="text" data-act="ways">Pay another way</button>' : ways.length ? '<button type="button" class="text" data-act="other">I’ve already paid</button>' : ''}${wrong}`,
   };
 }
 // The line on the picking screen that a multi-item's bill line came from.
@@ -1087,8 +1095,8 @@ function payAction(k, amt, cls = 'btn') {
   if (!k) return [`<button type="button" class="${cls}" ${key} data-act="other"><span>I’ve paid ${payer}</span></button>`, T.payer.applecash ? `${payer} takes Apple Cash, which needs an iPhone. Pay them however you usually do, then tap the button.` : `${payer} hasn’t added Venmo or another app. Pay them however you usually do, then tap the button.`];
   const shared = `class="${cls}" ${key} data-act="pay" data-how="${k}" data-amt="${amt}"`;
   const face = `<span>Pay with ${PAY[k].name}</span>`;
-  if (k === 'zelle') return [`<button type="button" ${shared}>${face}</button>`, `This copies ${esc(T.payer.zelle)}, so you can send it with Zelle® in your bank app.`];
-  if (k === 'applecash') return [`<a ${shared} href="${esc(PAY[k].url(T.payer[k]))}">${face}</a>`, `This opens Messages to ${payer}. Tap +, then Apple Cash.`];
+  if (k === 'zelle') return [`<button type="button" ${shared}><span>Copy ${payer}’s Zelle</span></button>`, `Copy ${esc(T.payer.zelle)}, then send the money with Zelle® in your bank app.`];
+  if (k === 'applecash') return [`<a ${shared} href="${esc(PAY[k].url(T.payer[k]))}"><span>Open Messages for Apple Cash</span></a>`, `In your chat with ${payer}, tap +, then Apple Cash.`];
   return [`<a ${shared} href="${PAY[k].url(T.payer[k], amt, T.title || 'Tab')}" target="_blank" rel="noopener">${face}</a>`, ''];
 }
 function tapPay(b) {
@@ -1120,7 +1128,7 @@ function renderSheet(C) {
     }).join('');
     const title = `<h2 id="sheetTitle">Who had the ${esc(it.name)}?</h2>`;
     if (even || it.qty < 2) {
-      const sub = even ? 'It’s split evenly between everyone ticked.' : `Tap everyone who shared it. ${fmt(it.cents)} is split evenly between them.`;
+      const sub = even ? 'It’s split evenly between everyone ticked.' : `Tap everyone who had it. If that’s more than one, the ${fmt(it.cents)} is split evenly.`;
       patch(b, `<div class="sh">${title}<p class="sub">${sub}</p><ul class="rows">${rows}</ul><div class="sh-foot">${done()}</div></div>`);
       return;
     }
@@ -1153,7 +1161,7 @@ function renderSheet(C) {
       <div class="sh-foot">${done()}</div></div>`);
   } else if (s.type === 'qr') {
     patch(b, `<div class="sh"><h2 id="sheetTitle">Show this to the table</h2><p class="sub">They point their camera at it to open the tab.</p>${qrHtml()}
-      <div class="sh-foot"><button type="button" class="btn" data-act="share"><span>Send the link instead</span></button>${done()}</div></div>`);
+      <div class="sh-foot"><button type="button" class="btn" data-act="share"><span>${sends() ? 'Send the link instead' : 'Copy the link instead'}</span></button>${done()}</div></div>`);
   } else if (s.type === 'ways') {
     const r = C.byId[me];
     if (!canPay(r)) { closeSheet(); return; }
@@ -1165,9 +1173,9 @@ function renderSheet(C) {
   } else if (s.type === 'wrong') {
     const row = (act, label, sub) => `<li><button type="button" class="line" data-act="${act}"><span class="nm">${label}<small>${sub}</small></span>${CHEV}</button></li>`;
     patch(b, `<div class="sh"><h2 id="sheetTitle">Something wrong?</h2><ul class="rows">
-      ${T.closed ? '' : row('fixitems', 'Change what I had', 'Add, remove or split an item')}
+      ${T.closed ? '' : row('fixitems', 'Change what I had', C.byId[me].locked ? 'You’ve paid, so your total won’t change' : 'Add, remove or split an item')}
       ${showAll() ? row('seetab', 'See the whole tab', 'Everyone’s items and totals') : ''}
-      ${C.byId[me].p.paid != null ? row('unpaid-me', 'Undo my payment', `You marked ${fmt(C.byId[me].p.paid)} as paid`) : ''}
+      ${C.byId[me].p.paid != null ? row('unpaid-me', 'Unmark as paid', `You marked ${fmt(C.byId[me].p.paid)} as paid. This doesn’t move any money.`) : ''}
       ${isHost ? '' : row('switch', `I’m not ${esc(T.people[me].name)}`, 'Pick a different name')}</ul>
       <div class="sh-foot">${done('Close')}</div></div>`);
   } else if (s.type === 'paycheck') {
@@ -1195,14 +1203,14 @@ function renderSheet(C) {
       <h3>How friends pay ${payerYou('you')}</h3>
       <p class="sub">Fill in any you use. The first one becomes their pay button.</p>
       ${WAYS.map((k) => payField(k, T.payer[k])).join('')}
-      <label class="switch"><input type="checkbox" id="sPrivate" ${T.private ? 'checked' : ''}><span class="track" aria-hidden="true"></span><span class="nm">Keep totals private<small>Friends see only their own total.</small></span></label>
+      <label class="switch"><input type="checkbox" id="sPrivate" ${T.private ? 'checked' : ''}><span class="track" aria-hidden="true"></span><span class="nm">Keep totals private<small>Friends see only their own total. They can still see who picked each item.</small></span></label>
       <div class="sh-foot"><button class="btn" type="submit">Save</button>${done('Cancel')}</div></form>
-      <div class="sh-foot"><button type="button" class="text" data-act="copyhost">Copy the host link, to manage this tab from another phone</button><button type="button" class="text" data-act="report">See the report</button></div></div>`;
+      <div class="sh-foot"><button type="button" class="text" data-act="copyhost">Copy the host link, to manage this tab from another phone</button><button type="button" class="text" data-act="report">Open this tab’s activity as raw data</button></div></div>`;
   } else if (s.type === 'who') {
     if (b.querySelector('#renameInput')) return;
     const p = T.people[me];
     b._h = null;
-    b.innerHTML = `<div class="sh"><h2 id="sheetTitle">You’re ${esc(p.name)}</h2><p class="sub">Fix your name, or switch if this isn’t you.</p>
+    b.innerHTML = `<div class="sh"><h2 id="sheetTitle">You’re ${esc(p.name)}</h2><p class="sub">${me === HOST ? 'Fix how your name shows on the tab.' : 'Fix your name, or switch if this isn’t you.'}</p>
       <form id="renameForm"><label class="sr" for="renameInput">Your name</label><input id="renameInput" class="in" maxlength="24" value="${esc(p.name)}">
       <div class="sh-foot"><button class="btn" type="submit">Save name</button>
       ${me === HOST ? '' : `<button type="button" class="text" data-act="switch">I’m not ${esc(p.name)}</button>`}${done('Close')}</div></form></div>`;
@@ -1251,6 +1259,8 @@ async function share(url, copied) {
   if (navigator.share) { try { await navigator.share({ url }); return true; } catch (e) { if (e && e.name === 'AbortError') return false; } }
   return copyText(url, copied);
 }
+// Phones open their share menu, where you choose who gets it; browsers without one copy the link. The buttons say which.
+const sends = () => !!navigator.share;
 function shareLink() {
   track('share_tapped');
   share(tabLink(), 'Link copied. Paste it in the group chat.');
@@ -1266,6 +1276,7 @@ function remindAll() { // ?pay only changes the card, to one that asks for the m
 function afterPay(amt, how) {
   track('pay_tapped', { amount: Math.round(amt) });
   payReturn = { amt, how };
+  if (how === 'zelle') return; // only copied so far: ask once they're back from their bank app
   setTimeout(() => { if (payReturn && !document.hidden) openSheet({ type: 'paycheck', amt: payReturn.amt, how: payReturn.how }); }, 1500);
 }
 document.addEventListener('visibilitychange', () => {
@@ -1310,7 +1321,7 @@ function pageClick(e) {
   if (a === 'markpaid') openSheet({ type: 'markpaid', p: b.dataset.p });
   if (a === 'confirm') act({ op: 'confirm', p: b.dataset.p }, `Confirmed ${nameOf(b.dataset.p)}’s payment`);
   if (a === 'waive') act({ op: 'waive', p: b.dataset.p }, 'Let it go');
-  if (a === 'unpaid') act({ op: 'unpaid', p: b.dataset.p }, 'Payment undone', undoUnpaid(b.dataset.p));
+  if (a === 'unpaid') act({ op: 'unpaid', p: b.dataset.p }, 'No longer marked as paid', undoUnpaid(b.dataset.p));
   if (a === 'remove') removePerson(b.dataset.p);
   if (a === 'share') shareLink();
   if (a === 'settings') openSheet({ type: 'settings' });
@@ -1338,6 +1349,7 @@ app.addEventListener('submit', async (e) => {
   if (e.target.id === 'addPerson') {
     e.preventDefault();
     const name = $('#addPersonName').value.trim(); if (!name) return;
+    if (people().some((p) => sameName(p.name, name))) { toast(`${name} is already on the tab`); return; }
     const r = await act({ op: 'add', name }, `Added ${name}`);
     if (r) { $('#addPersonName').value = ''; }
   }
@@ -1372,7 +1384,7 @@ $('#sheetBody').addEventListener('click', (e) => {
   if (a === 'report') { window.open(`/api/report?t=${tabId}&key=${encodeURIComponent(hostKey)}`, '_blank', 'noopener'); return; }
   if (a === 'copyhost') { copyText(`${location.origin}/t/${tabId}#h=${hostKey}`, 'Host link copied. Keep it somewhere private.'); return; }
   if (a === 'pay') { tapPay(b); return; }
-  if (a === 'unpaid-me') { closeSheet(); act({ op: 'unpaid', p: me }, 'Payment undone', undoUnpaid(me)); return; }
+  if (a === 'unpaid-me') { closeSheet(); act({ op: 'unpaid', p: me }, 'No longer marked as paid', undoUnpaid(me)); return; }
   if (a === 'fixitems') { fixItems(); return; }
   if (a === 'seetab') { fixItems('people'); return; }
   if (a === 'other') { openSheet({ type: 'other' }); return; }
