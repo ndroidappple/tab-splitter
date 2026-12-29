@@ -10,7 +10,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 const fmt = (c) => '$' + (c / 100).toFixed(2);
 
 const ALT = {
-  claim: 'A receipt with every line ticked',
+  claim: 'A smiling receipt in glasses and a bow tie',
   pay: 'Two ticked lines above a button',
   done: 'A tick',
 };

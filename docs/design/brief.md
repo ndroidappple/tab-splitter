@@ -58,6 +58,9 @@ the tab: show the code, wait, deal with what nobody picked, collect, close.
 - Ask about the exception and offer the action: someone else paid, an even split, tax shown separately.
 - The memorable part is that the list you picked from becomes your bill, without a new screen.
 
+## The receipt in the bow tie
+The app icon and the general link preview: a white receipt on the wine red, with round glasses, a bow tie and a small smile. He's composed: no open mouth, no waving, no blush. He stays off the picking and paying screens, where nothing should compete with the number and the button. `design/icon.svg` is the original.
+
 ## Out of bounds
 - Cream grounds, floating receipt cards and round colored initials: that's the look of the App Store's "splitty".
 - Venmo's grey pills on white, or its blue anywhere but the pay button.
