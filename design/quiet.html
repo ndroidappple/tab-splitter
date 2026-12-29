@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Splitty, the quiet version</title>
+<meta name="claude:search" content="Working prototype of a minimal bill-splitting app. A friend picks what they had and the same list settles into their bill, then into a paid total; the host checks a receipt, adds a tip and watches the amount still owed fall to zero. Plain white, one typeface and one wine-red accent, with smooth transitions. A UI mock-up.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300..700&display=swap">
+<style>
+/* One typeface, one accent, hairlines, and space. The accent only ever marks what is yours and what is next. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#141213);--ink:light-dark(#1b1819,#f3eff0);--soft:light-dark(#6c6568,#a59c9f);
+  --line:light-dark(#ebe7e8,#2c2729);--wine:light-dark(#6e1a37,#f0b3c3);--fill:light-dark(#6e1a37,#8a2c4d);
+  --ease:cubic-bezier(.32,.04,.12,1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;min-height:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.4 'Hanken Grotesk',system-ui,sans-serif;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px;border-radius:6px}
+h1,p,ul{margin:0;padding:0;list-style:none}
+h1:focus{outline:none}
+.n{font-variant-numeric:tabular-nums}
+
+/* Around the prototype */
+#bar{flex:none;display:flex;gap:20px;width:100%;max-width:420px;margin:0 auto;padding:4px 24px;font-size:15px;color:var(--soft)}
+#bar button{min-height:44px}
+#bar button[aria-pressed=true]{color:var(--ink);font-weight:600}
+#bar button:last-child{margin-left:auto}
+
+#stage{position:relative;flex:1;width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden}
+.head{flex:none;padding:20px 24px 0}
+h1{font-size:30px;line-height:1.15;font-weight:500;letter-spacing:-.02em}
+.sub{margin-top:6px;color:var(--soft)}
+.body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 24px 20px;-webkit-mask:linear-gradient(#000 calc(100% - 28px),transparent);mask:linear-gradient(#000 calc(100% - 28px),transparent)}
+.head,.hero{position:relative;z-index:1;background:var(--bg)}
+.moving .body{overflow:visible;-webkit-mask:none;mask:none}
+li{list-style:none}
+.foot{flex:none;position:relative;z-index:1;padding:8px 24px 12px;text-align:center;background:var(--bg)}
+.hero{flex:none;padding:10px 24px 14px}
+.hero .big{font-size:60px;font-weight:300;letter-spacing:-.045em;transition:color .4s}
+.hero .big[data-v="0"]{color:var(--soft)}
+.go{width:100%;min-height:54px;padding:0 26px;border-radius:14px;background:var(--fill);color:#fff;font-weight:600;transition:opacity .3s,transform .3s var(--ease)}
+.go:active{transform:scale(.98);transition-duration:.08s}
+.go.off{opacity:0;pointer-events:none}
+.text{display:block;text-align:center;margin:0 auto;min-height:44px;color:var(--soft);font-size:16px}
+
+/* A line. Yours gains weight and a tick; everyone else's steps back. */
+.row{position:relative;display:flex;align-items:center;gap:14px;width:100%;min-height:58px;text-align:left;border-bottom:1px solid var(--line)}
+button.row:active .nm{opacity:.55}
+.row .tick{position:absolute;left:0;width:18px;height:18px;fill:none;stroke:var(--wine);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;transition:stroke-dashoffset .28s var(--ease)}
+.row .nm{flex:1;font-size:18px;transition:transform .38s var(--ease),font-weight .38s var(--ease),color .38s,opacity .15s}
+.row .who{color:var(--soft);font-size:15px;transition:opacity .3s}
+.row .n{min-width:62px;text-align:right;transition:color .38s}
+.row.theirs .nm,.row.theirs .n{color:var(--soft)}
+.row.mine .nm{transform:translateX(30px);font-weight:600}
+.row.mine .tick{stroke-dashoffset:0;transition-delay:.08s}
+.bill .row,.plain .row{min-height:50px}
+.bill .row.x .nm,.bill .row.x .n,.plain .row.x .nm{color:var(--soft)}
+
+/* Paid: the lines go, and the number settles down the page with one line of words. */
+.done{padding-top:22vh}
+.done .hero{padding-top:12px}
+.done h1{display:flex;align-items:center;gap:10px;font-size:22px}
+.done h1 svg{width:22px;height:22px;fill:none;stroke:var(--wine);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:22;animation:tick .5s .62s var(--ease) backwards}
+.done .text{margin:6px 0 0 24px}
+@keyframes tick{from{stroke-dashoffset:22}}
+
+/* Tip: words with one line that slides beneath the choice. */
+.tips{position:relative;display:flex;gap:4px}
+.tips button{min-width:52px;min-height:48px;color:var(--soft);transition:color .3s}
+.tips button[aria-pressed=true]{color:var(--ink);font-weight:600}
+.tips i{position:absolute;left:0;bottom:7px;height:2px;width:26px;border-radius:2px;background:var(--wine);opacity:0;transition:transform .42s var(--ease),opacity .2s}
+.qrbox{padding:8px 0 22px}.qrbox .qr{display:block}
+.qr{width:min(52vw,196px);height:auto;color:#1b1819;background:light-dark(transparent,#fff);border-radius:8px}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .qr{padding:12px}}:root[data-theme=dark] .qr{padding:12px}
+.roll{display:inline-block;position:relative}
+.roll>i{position:absolute;left:0;top:0;font-style:normal}
+.ghost{position:absolute!important;margin:0!important;pointer-events:none;z-index:0}
+.ghost.over{z-index:2}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="bar" role="group" aria-label="Whose phone">
+  <button type="button" data-side="friend">A friend’s phone</button>
+  <button type="button" data-side="host">Yours</button>
+  <button type="button" data-do="again">Start over</button>
+</div>
+<main id="stage"></main>
+<script>
+{
+/* The friend is Anna. Nick paid. The other people at the table are played by a timer. */
+const FACTOR = 10677 / 8150, still = matchMedia('(prefers-reduced-motion: reduce)');
+const MENU = [['Diet Coke', 250, 'Nick'], ['Egg Rolls', 600], ['Beef Kabobs', 700, 'Nick'], ['Pho Tai Nam', 1800, 'Nick'], ['Pho Tai Nam', 1800], ['Pad Thai', 1400], ['Pho Tai', 1600]];
+const EASE = 'cubic-bezier(.32,.04,.12,1)', MS = 560;
+const stage = document.getElementById('stage');
+const $ = (s) => stage.querySelector(s);
+const fmt = (c) => '$' + (c / 100).toFixed(2);
+const TICK = '<svg class="tick" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9.5l4 4L15 5"/></svg>';
+let moving;
+let side = 'friend', step = 'pick', items, tip, folk, timers = [];
+const wait = (ms, fn) => timers.push(setTimeout(fn, ms));
+
+/* Digits roll one place at a time, up when the number grows and down when it falls. */
+const digits = (c) => `<span class="big n" data-k="num" data-v="${c}" aria-label="${fmt(c)}">${[...fmt(c)].map((ch) => `<span class="roll" aria-hidden="true">${ch}</span>`).join('')}</span>`;
+function roll(el, to) {
+  const from = Number(el.dataset.v); if (from === to) return;
+  const a = fmt(from), b = fmt(to), up = to > from;
+  el.dataset.v = to; el.setAttribute('aria-label', fmt(to));
+  el.innerHTML = [...b].map((ch) => `<span class="roll" aria-hidden="true">${ch}</span>`).join('');
+  if (still.matches) return;
+  [...b].forEach((ch, i) => {
+    const old = a[a.length - b.length + i]; if (old === ch) return;
+    const cell = el.children[i], delay = (b.length - 1 - i) * 22, o = { duration: 420, delay, easing: EASE, fill: 'backwards' };
+    cell.animate([{ transform: `translateY(${up ? 45 : -45}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], o);
+  });
+}
+
+/* The one rule of movement: whatever is on both screens travels, whatever is new eases in, whatever is
+   finished fades where it was. `into` folds what's leaving toward the total. */
+function morph(html, into) {
+  const box = stage.getBoundingClientRect(), was = new Map();
+  stage.querySelectorAll('.ghost').forEach((g) => g.remove());
+  stage.querySelectorAll('[data-k]').forEach((el) => was.set(el.dataset.k, { r: el.getBoundingClientRect(), el, t: el.textContent, off: el.classList.contains('off'), v: el.dataset.v, inList: !!el.closest('.body'), font: getComputedStyle(el).font }));
+  stage.innerHTML = html;
+  if (still.matches || !was.size) return;
+  stage.classList.add('moving'); clearTimeout(moving); moving = setTimeout(() => stage.classList.remove('moving'), MS + 200);
+  let fresh = 0, gone = 0;
+  const seen = new Set();
+  stage.querySelectorAll('[data-k]').forEach((el) => {
+    const k = el.dataset.k, a = was.get(k), b = el.getBoundingClientRect(); seen.add(k);
+    if (!a) { el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 260 + fresh++ * 40, easing: EASE, fill: 'backwards' }); return; }
+    if (k === 'go') { // same button, new words
+      if (a.t !== el.textContent) el.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+      if (a.off !== el.classList.contains('off')) el.animate([{ opacity: a.off ? 0 : 1 }, { opacity: a.off ? 1 : 0 }], 260);
+      return;
+    }
+    if (el.dataset.fade != null && a.t !== el.textContent) { leave(a, box, 0); el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: 140, fill: 'backwards' }); return; }
+    const x = a.r.left - b.left, y = a.r.top - b.top;
+    if (k === 'num' && a.v !== el.dataset.v) { const to = Number(el.dataset.v); el.dataset.v = a.v; roll(el, to); }
+    // Lines wait for what's leaving to clear, so nothing crosses anything on its way.
+    if (x || y) el.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }], { duration: MS, delay: into ? 200 : 90, easing: EASE, fill: 'backwards' });
+  });
+  was.forEach((a, k) => { if (!seen.has(k)) leave(a, box, into ? gone++ * 14 : 0); });
+}
+function leave(a, box, delay) {
+  const g = a.el; if (!a.r.width || a.r.top > box.bottom) return;
+  if (!a.inList) g.classList.add('over'); // lines fade out beneath the header and button, as they scroll
+  g.style.font = a.font;
+  g.classList.add('ghost'); g.removeAttribute('data-k'); g.setAttribute('aria-hidden', 'true'); g.setAttribute('tabindex', '-1');
+  Object.assign(g.style, { left: a.r.left - box.left + 'px', top: a.r.top - box.top + 'px', width: a.r.width + 'px', height: a.r.height + 'px' });
+  stage.append(g);
+  g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 170, delay, easing: 'ease-out', fill: 'both' }).finished.then(() => g.remove(), () => {});
+}
+
+/* ---- A friend ---- */
+const mine = () => items.filter((it) => it.who.includes('Anna'));
+const share = (it) => Math.round(it.cents / it.who.length);
+const total = () => Math.round(mine().reduce((s, it) => s + it.cents / it.who.length, 0) * FACTOR);
+const names = (it) => { const o = it.who.filter((n) => n !== 'Anna'); return it.who.includes('Anna') ? (o.length ? `with ${o.join(', ')}` : '') : o.join(', '); };
+const cls = (it) => (it.who.includes('Anna') ? 'mine' : it.who.length ? 'theirs' : '');
+const head = (h, sub) => `<header class="head"><h1 data-k="h" data-fade tabindex="-1">${h}</h1><p class="sub" data-k="sub" data-fade>${sub}</p></header>`;
+const hero = (c) => `<div class="hero">${digits(c)}</div>`;
+const go = (label, what, extra = '') => `<button type="button" class="go ${extra}" data-k="go" data-do="${what}"><span>${label}</span></button>`;
+const V = {
+  pick: () => head('Hai Yen', 'Nick paid. Tap what you had.') + hero(total())
+    + `<div class="body"><ul>${items.map((it, i) => `<li data-k="i${i}"><button type="button" class="row ${cls(it)}" data-i="${i}" aria-pressed="${it.who.includes('Anna')}">${TICK}<span class="nm">${it.name}</span><span class="who">${names(it)}</span><span class="n">${fmt(it.who.includes('Anna') ? share(it) : it.cents)}</span></button></li>`).join('')}</ul></div>
+    <div class="foot">${go('Continue', 'bill', total() ? '' : 'off')}<div class="text" data-k="t" data-fade style="line-height:44px">Tax and tip included</div></div>`,
+  bill(paid) {
+    const sub = mine().reduce((s, it) => s + share(it), 0), t = total(), tax = Math.round(sub * 897 / 8150);
+    return head(paid ? 'Hai Yen' : 'You owe Nick', paid ? 'Paid to Nick, December 28' : 'Hai Yen, December 28') + hero(t) + `<div class="body bill"><ul>${items.map((it, i) => (it.who.includes('Anna') ? `<li class="row" data-k="i${i}"><span class="nm">${it.name}</span><span class="who">${names(it)}</span><span class="n">${fmt(share(it))}</span></li>` : '')).join('')}
+      <li class="row x" data-k="tax"><span class="nm">Tax</span><span class="n">${fmt(tax)}</span></li><li class="row x" data-k="tip"><span class="nm">Tip</span><span class="n">${fmt(t - sub - tax)}</span></li></ul></div>
+      <div class="foot">${paid ? `<button type="button" class="text" data-k="t" data-do="paid">Close</button>` : `${go('Pay with Venmo', 'paid')}<button type="button" class="text" data-k="t" data-fade data-do="pick">Change what I had</button>`}</div>`;
+  },
+  seen: () => V.bill(true),
+  paid: () => `<div class="done"><header class="head"><h1 data-k="h" data-fade tabindex="-1">You and Nick are square<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9.5l4 4L15 5"/></svg></h1></header>${hero(total())}<button type="button" class="text" data-k="t" data-fade data-do="seen">See what you had</button></div>`,
+  /* ---- The host ---- */
+  check: () => head('Hai Yen', 'Does this look right?') + hero(hostTotal())
+    + `<div class="body plain"><ul>${lines().map(([a, c], i) => `<li class="row" data-k="l${i}"><span class="nm">${a}</span><span class="n">${fmt(c)}</span></li>`).join('')}
+      <li class="row x" data-k="tax"><span class="nm">Tax</span><span class="n">$8.97</span></li>
+      <li class="row" data-k="tips" style="border:0"><span class="nm">Tip</span><span class="tips" role="group" aria-label="Tip"><i></i>${[18, 20, 22].map((p) => `<button type="button" data-tip="${p}" aria-pressed="${tip === p}">${p}%</button>`).join('')}</span></li></ul></div>
+      <div class="foot">${go('Continue', 'share')}</div>`,
+  share: () => {
+    const owed = folk.reduce((s, p) => s + (p.paid ? 0 : p.cents), 0), all = folk.every((p) => p.paid);
+    return head(all ? 'All square' : 'Still to come back', all ? 'Everyone has paid you back.' : 'Hai Yen, December 28') + hero(owed)
+      + `<div class="body plain">${all ? '' : `<div class="qrbox" data-k="qr">${QR}<p class="sub">They scan this and pick their own</p></div>`}<ul>${folk.filter((p) => p.here).map((p) => `<li class="row ${p.paid ? 'mine' : ''}" data-k="p-${p.name}">${TICK}<span class="nm">${p.name}</span><span class="who">${p.paid ? 'paid' : p.cents && p.picked ? '' : 'picking'}</span><span class="n">${p.picked ? fmt(p.cents) : ''}</span></li>`).join('')}</ul></div>
+      <div class="foot">${all ? '' : go('Send link', 'send')}</div>`;
+  },
+};
+const lines = () => [['Diet Coke', 250], ['Egg Rolls', 600], ['Beef Kabobs', 700], ['Pho Tai Nam ×2', 3600], ['Pad Thai', 1400], ['Pho Tai', 1600]];
+const hostTotal = () => 9047 + Math.round(8150 * tip / 100);
+/* A stand-in QR code: right look, wrong data. The app draws the real one. */
+const QR = (() => {
+  let d = '', seed = 7; const N = 25, rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const e = [[0, 0], [N - 7, 0], [0, N - 7]].map(([a, b]) => [x - a, y - b]).find(([a, b]) => a >= -1 && b >= -1 && a <= 7 && b <= 7), r = rnd();
+    if (e ? e[0] >= 0 && e[1] >= 0 && e[0] < 7 && e[1] < 7 && (e[0] % 6 === 0 || e[1] % 6 === 0 || (e[0] > 1 && e[0] < 5 && e[1] > 1 && e[1] < 5)) : r > .52) d += `M${x} ${y}h1v1h-1z`;
+  }
+  return `<svg class="qr" viewBox="0 0 ${N} ${N}" role="img" aria-label="Sample QR code" shape-rendering="crispEdges"><path fill="currentColor" d="${d}"/></svg>`;
+})();
+
+function show(next, into) {
+  const from = step; step = next; morph(V[step](), into);
+  // The tick's indent eases out as a picked line becomes a line on the bill, and back in again.
+  if (!still.matches && ((from === 'pick' && next === 'bill') || (from === 'bill' && next === 'pick'))) {
+    stage.querySelectorAll(next === 'bill' ? '[data-k^=i] .nm' : '.mine .nm').forEach((nm) => nm.animate(next === 'bill' ? [{ transform: 'translateX(30px)', fontWeight: 600 }, { transform: 'none', fontWeight: 400 }] : [{ transform: 'none', fontWeight: 400 }, { transform: 'translateX(30px)', fontWeight: 600 }], { duration: MS, easing: EASE }));
+  }
+  if (step === 'check') underline();
+  const h = $('h1'); if (h && document.activeElement === document.body) h.focus({ preventScroll: true });
+}
+function underline() {
+  const i = $('.tips i'), b = $('.tips [aria-pressed=true]');
+  i.style.opacity = b ? 1 : 0;
+  if (b) i.style.transform = `translateX(${b.offsetLeft + (b.offsetWidth - 26) / 2}px)`;
+}
+/* One line changes in place; nothing else on the page is touched. */
+function refresh(i) {
+  const it = items[i], b = $(`[data-i="${i}"]`); if (!b) return;
+  b.className = `row ${cls(it)}`; b.setAttribute('aria-pressed', it.who.includes('Anna'));
+  const w = b.querySelector('.who'); if (w.textContent !== names(it)) { w.textContent = names(it); if (!still.matches) w.animate([{ opacity: 0 }, { opacity: 1 }], 320); }
+  b.querySelector('.n').textContent = fmt(it.who.includes('Anna') ? share(it) : it.cents);
+  roll($('[data-k=num]'), total());
+  $('[data-k=go]').classList.toggle('off', !total());
+}
+function reset() {
+  timers.forEach(clearTimeout); timers = [];
+  items = MENU.map(([name, cents, w]) => ({ name, cents, who: w ? [w] : [] }));
+  tip = 0; folk = [{ name: 'Anna', food: 2400 }, { name: 'Ben', food: 3000 }];
+  document.querySelectorAll('#bar [data-side]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.side === side));
+  show(side === 'friend' ? 'pick' : 'check');
+  if (side === 'friend') for (const [ms, i] of [[4200, 5], [6400, 6]]) wait(ms, () => { if (!items[i].who.length) { items[i].who.push('Ben'); if (step === 'pick') refresh(i); } });
+}
+/* The table, on your phone: they arrive, pick, and pay. */
+function table() {
+  const on = (ms, i, k) => wait(ms, () => { folk[i][k] = true; if (step === 'share') show('share'); });
+  on(1600, 0, 'here'); on(2800, 1, 'here'); on(4200, 0, 'picked'); on(5400, 1, 'picked'); on(7200, 0, 'paid'); on(9400, 1, 'paid');
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.side) { side = d.side; reset(); return; }
+  if (d.i) { const it = items[d.i], has = it.who.includes('Anna'); it.who = has ? it.who.filter((n) => n !== 'Anna') : [...it.who, 'Anna']; refresh(d.i); return; }
+  if (d.tip) {
+    tip = tip === +d.tip ? 0 : +d.tip;
+    stage.querySelectorAll('[data-tip]').forEach((x) => x.setAttribute('aria-pressed', +x.dataset.tip === tip));
+    underline(); roll($('[data-k=num]'), hostTotal()); return;
+  }
+  if (d.do === 'again') { reset(); return; }
+  if (d.do === 'send') { b.firstChild.textContent = 'Link sent'; return; }
+  if (d.do === 'share') { for (const p of folk) p.cents = Math.round(p.food * hostTotal() / 8150); show('share'); table(); return; }
+  if (d.do) show(d.do, d.do === 'paid');
+});
+side = location.hash === '#host' ? 'host' : 'friend';
+reset();
+}
+</script>
+</body>
+</html>

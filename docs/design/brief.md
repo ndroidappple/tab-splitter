@@ -1,6 +1,6 @@
 # Design brief
 
-_Last updated: 2026-12-28 · Status: draft. The look is waiting on a pick between the three directions in `design/looks.html`._
+_Last updated: 2026-12-28 · Status: direction set by Nick (minimal and elegant, memorably smooth). `design/quiet.html` is a prototype of it, waiting on his yes._
 
 ## Product
 - **Purpose:** the person who paid gets paid back without working out who had what.
@@ -25,16 +25,31 @@ Venmo (receipt scanning, Nov 2026) and Splitwise (Itemize, Oct 2026) both read r
 ## How it should feel
 The host: "it's off my plate". A friend: "that was painless, and a bit fun".
 
-- physical, not nostalgic
-- quick, not rushed
-- social, not game-like
+- minimal, not bare
+- elegant, not precious
+- smooth, not showy
+
+Three themed directions (a diner guest check, full-color blocks, a matchbook) were tried first and turned down as overstimulating. No props, no themes, no celebrations.
+
+## The look
+- **Type:** Hanken Grotesk, one family. One light number at 60px, everything else 15 to 30px.
+- **Color:** white (near-black at night), ink, one grey, and one wine red. The red marks only what's yours and what's next.
+- **Shape:** lines and space. No cards, shadows, avatars or icons beyond the tick.
+
+## How it moves
+1. **The number never leaves its place.** It rolls digit by digit. Once you've paid, it settles down the page.
+2. **The button never changes shape.** Only its words change.
+3. **Finished things fade first, then what's left travels.** Nothing crosses anything else on the way.
+4. One curve and about half a second for everything. Reduce Motion turns it all off.
 
 ## Rules
 - A new tab never opens on a list of chores. What's unclaimed stays folded while people are still picking.
 - Ask about the exception and offer the action: someone else paid, an even split, tax shown separately.
-- One signature moment each for claiming and for paying. Nothing else celebrates.
+- The memorable part is that the list you picked from becomes your bill, without a new screen.
 
 ## Out of bounds
 - Cream grounds, floating receipt cards and round colored initials: that's the look of the App Store's "splitty".
 - Venmo's grey pills on white, or its blue anywhere but the pay button.
-- The name "Splitty", before this is promoted anywhere. That app has used it since 2020.
+
+## Name
+Splitty stays for now, since publishing is a while off. That app has used the name since 2020, so revisit it before any launch.
