@@ -57,6 +57,22 @@ await test('friends cannot do host-only things', async () => {
   assert.equal(wrongKey.status, 403);
 });
 
+await test('all-capitals receipt names read normally, and short forms people know stay', async () => {
+  const { calmName } = await import('../public/split.mjs');
+  for (const [from, to] of [['EGG ROLLS', 'Egg Rolls'], ['MAC AND CHEESE', 'Mac and Cheese'], ['STEAK W/ FRIES', 'Steak w/ Fries'], ['IPA DRFT', 'IPA DRFT'],
+    ['12OZ RIBEYE', '12OZ Ribeye'], ['CRÈME BRÛLÉE', 'Crème Brûlée'], ['Diet Coke', 'Diet Coke'], ['', '']]) assert.equal(calmName(from), to);
+});
+await test('everyone hears the first time someone opens the tab, and only then', async () => {
+  const made = await post({ op: 'create', title: 'Arrivals', hostName: 'Nick', items: [{ name: 'Pho', qty: 1, cents: 1600 }], charge: 1600, people: ['Eduardo'] });
+  const id = made.id, p = Object.keys(made.state.people).find((x) => x !== HOST);
+  const before = await get(id);
+  await post({ t: id, op: 'pick', p, device: 'eduardo1' });
+  const after = await get(id);
+  assert.equal(after.people[p].here, true);
+  assert.ok(after.rev > before.rev, 'other phones pick it up');
+  await post({ t: id, op: 'pick', p, device: 'eduardo2' });
+  assert.equal((await get(id)).rev, after.rev, 'a second phone is not news');
+});
 await test('unknown tabs are a clean 404', async () => {
   assert.equal((await post({ t: 'zzzzzzzzzz', op: 'join', name: 'X' })).status, 404);
   assert.equal((await post({ t: '../etc', op: 'join', name: 'X' })).status, 404);

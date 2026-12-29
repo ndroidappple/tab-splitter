@@ -9,9 +9,10 @@ bill splitter: a no-build web page, three Netlify Functions, and Claude reading 
 
 ## How a tab goes
 
-1. **The host snaps the receipt** (or types it). Claude reads the lines; the host checks them, enters
-   what the card was actually charged, adds who was there, and picks **itemized** or **even split**.
-2. **Everyone opens the tab's link** (`/t/<tab id>`), taps their name and claims what they had. Shared
+1. **The host snaps the receipt** (or types it). Claude reads the lines; the host checks them, taps the tip
+   they left (or types what the card was charged), and adds who was there. Groups from earlier tabs are one
+   tap, and names are optional: anyone with the link can add themselves. An **even split** is one tap away.
+2. **Everyone scans the host's QR code or opens the link** (`/t/<tab id>`), taps their name and claims what they had. Shared
    items split evenly among whoever claimed them. In an even split, people mark only what they skipped.
 3. **Everyone pays back.** Tapping your name opens your bill and nothing else: what you had, tax, tip, the
    total, and a Venmo button with the amount filled in. Cash App, PayPal, Zelle and (on Apple devices)
@@ -93,6 +94,7 @@ Drives the real page through a whole tab on three simulated phones.
 | File | What it does |
 | --- | --- |
 | `public/index.html`, `public/app.mjs` | the page |
+| `public/qr.mjs` | the tab's QR code, drawn on the phone (vendored `uqr`, MIT) |
 | `public/logos.mjs`, `public/logos/` | each payment app's official logo, with where it came from and its rules |
 | `public/split.mjs` | the split math, shared by the page and the server |
 | `netlify/lib/core.mjs`, `netlify/functions/tab.mjs` | the tab API at `/api/tab` |

@@ -95,14 +95,15 @@ await step('typing the Wild Tomato receipt shows tax, fees and tip as the differ
   }
   await nick.type('#tTitle', 'Wild Tomato');
   await nick.type('#charge', '180.09');
-  assert.match(nick.text('#reviewStatus'), /\$140\.00 subtotal \+ \$40\.09 tax, fees and tip/);
+  assert.match(nick.text('#reviewStatus'), /Subtotal\$140\.00Tax, fees and tip\$40\.09/);
   // Tax is only asked about, never required; adding it names the tip as well
   assert.equal(nick.$('#tax'), null);
   await nick.click('[data-act="addtax"]');
   await nick.type('#tax', '12.09');
-  assert.match(nick.text('#reviewStatus'), /\$140\.00 subtotal \+ \$12\.09 tax \+ \$28\.00 tip/);
+  assert.match(nick.text('#reviewStatus'), /Subtotal\$140\.00Tip\$28\.00/);
+  assert.match(nick.text('#dockIn'), /\$180\.09Includes \$28\.00 tip/);
   await nick.type('#tax', '99');
-  assert.match(nick.text('#reviewStatus'), /tax doesn’t fit/);
+  assert.match(nick.text('#reviewWarn'), /tax doesn’t fit/);
   await nick.type('#tax', '12.09');
   const draft = JSON.parse(nick.w.localStorage.getItem('tab-draft'));
   assert.equal(draft.items.length, WILD.length, 'the receipt is saved as it is typed');
@@ -394,6 +395,42 @@ await step('once everyone has paid and nothing is uncovered, the totals add up t
   assert.match(nick2.text('#app'), /This tab is closed/);
 });
 
+// ---------- A second dinner, on a phone that has hosted before ----------
+await step('the tip buttons work out the total, the group comes back in one tap, and the QR comes before any chores', async () => {
+  const again = await phone('/');
+  again.w.localStorage.setItem('tab-crews', JSON.stringify([{ id: 'aaaaaaaaaa', names: ['Anna', 'Ben'] }]));
+  await again.click('[data-act="type"]');
+  const rows = again.w.document.querySelectorAll('.ie');
+  await again.type(rows[0].querySelector('[data-f="name"]'), 'Pho');
+  await again.type(rows[0].querySelector('[data-f="price"]'), '81.50');
+  await again.click('[data-act="addtax"]');
+  await again.type('#tax', '8.97');
+  assert.equal(again.$('#charge').value, '90.47', 'the total follows the items and tax');
+  await again.click('[data-act="tip"][data-v="20"]');
+  assert.equal(again.$('#charge').value, '106.77');
+  await again.click('[data-act="tip"][data-v="20"]');
+  assert.equal(again.$('#charge').value, '90.47', 'tapping it again takes the tip off');
+  await again.click('[data-act="tip"][data-v="custom"]');
+  await again.type('#tipAmt', '10');
+  assert.equal(again.$('#charge').value, '100.47');
+  await again.type('#charge', '105');
+  assert.match(again.text('#reviewStatus'), /Tip\$14\.53/, 'a typed total wins, and the tip is what’s left');
+  await again.click('[data-act="tip"][data-v="20"]');
+  await again.click('[data-act="toPeople"]');
+  await again.type('#hostName', 'Nick');
+  await again.click('[data-act="addcrew"]');
+  assert.match(again.text('#chips'), /Anna.*Ben/);
+  assert.equal(again.$('[data-act="addknown"]'), null, 'nobody is offered twice');
+  await again.click('[data-act="create"]');
+  await again.settle();
+  assert.ok(again.$('#app .invite svg.qr'));
+  assert.equal(again.$('[data-act="assign"]'), null, 'no “Who had it?” list yet');
+  assert.equal(store.raw(keyFor(again.w.location.pathname.slice(3))).charge, 10677);
+  // Only this tab's entry: the simulated phones share globals, so an earlier one polling can save its group here too.
+  const saved = JSON.parse(again.w.localStorage.getItem('tab-crews')).find((c) => c.id === again.w.location.pathname.slice(3));
+  assert.deepEqual(saved.names, ['Anna', 'Ben']);
+});
+
 // ---------- Nick sets up a tab for Phil, who paid ----------
 let philTab;
 const forPhil = await phone('/');
@@ -406,8 +443,7 @@ await step('setting up a tab for someone else who paid', async () => {
   await forPhil.type(rows[1].querySelector('[data-f="price"]'), '20.00');
   await forPhil.type('#charge', '50.00');
   await forPhil.click('[data-act="toPeople"]');
-  const other = forPhil.$('input[name="paidBy"][value="other"]');
-  other.checked = true; other.dispatchEvent(new forPhil.w.Event('change', { bubbles: true })); await tick(30);
+  await forPhil.click('[data-act="paidby"][data-v="other"]');
   await forPhil.type('#payerName', 'Phil');
   await forPhil.type('#p_venmo', 'phil-v');
   await forPhil.type('#hostName', 'Nick');

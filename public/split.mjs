@@ -27,6 +27,22 @@ export function tidyName(name, qty) {
   return m && Number(m[1]) === qty && qty > 1 ? m[2] : s;
 }
 
+// Receipts shout: "EGG ROLLS" reads better as "Egg Rolls". Only all-capitals names change, and short forms
+// people know (IPA, BLT) or that aren't words (DRFT, 12OZ) stay as printed.
+const KEEP = new Set(['IPA', 'BLT', 'BBQ', 'NA', 'GF', 'XL', 'USA', 'NY', 'DIPA', 'IPL', 'OJ', 'AF', 'PBR', 'PB', 'II', 'III']);
+const SMALL = new Set(['and', 'or', 'of', 'the', 'with', 'in', 'on', 'a', 'al', 'de', 'la', 'w', 'n']);
+export function calmName(name) {
+  const s = String(name || '').trim();
+  if (/\p{Ll}/u.test(s) || !/\p{Lu}{2}/u.test(s)) return s;
+  let first = true;
+  return s.replace(/[\p{L}\p{N}’']+/gu, (w) => {
+    const lead = first; first = false;
+    if (KEEP.has(w) || /\d/.test(w) || (w.length > 1 && !/[AEIOUY\u00C0-\u024F]/.test(w) && w !== 'W')) return w;
+    const low = w.toLowerCase();
+    return !lead && SMALL.has(low) ? low : w[0] + low.slice(1);
+  });
+}
+
 // Every item is a row of slots, one per unit on the receipt ("Fish and Chips ×2"
 // has 2). Each slot holds the people who had that one: one person, a few who
 // shared it, or nobody yet. A slot's price is split evenly among its people.

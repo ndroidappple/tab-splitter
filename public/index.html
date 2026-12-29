@@ -161,6 +161,58 @@ details.more-ways > summary::-webkit-details-marker{display:none}
 details.more-ways > summary::before{content:'+ '}
 details.more-ways[open] > summary::before{content:'− '}
 
+/* Checking the receipt: lines read like a receipt until one is tapped. */
+.title-row{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.title-in{flex:1;min-width:0;min-height:44px;padding:0;border:0;border-bottom:1.5px dashed var(--line-2);border-radius:0;background:none;font-size:20px;font-weight:700}
+.title-in:focus{outline:none;border-bottom:1.5px solid var(--accent-text)}
+.photo-chip{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 12px 4px 4px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shadow);font-weight:650;font-size:14px;cursor:pointer}
+.photo-chip img{width:36px;height:36px;border-radius:8px;object-fit:cover}
+.items-edit.read{gap:0;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden;margin-top:10px}
+.items-edit.read .ie{border-radius:0;box-shadow:none}
+.il{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 16px;border:0;background:none;text-align:left;font-size:16px;cursor:pointer}
+.items-edit.read > * + *{border-top:1px solid var(--line)}
+.il:active{background:var(--field)}
+.il-q{flex:none;min-width:16px;color:var(--muted);font-weight:650;font-variant-numeric:tabular-nums}
+.il-n{flex:1;min-width:0;font-weight:600}
+.under-items{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 2px 8px}
+.under-items .note{margin:0}
+.under-items .link{flex:none}
+.ok-text{color:var(--ok);font-weight:650}
+.warn-text{color:var(--pend);font-weight:650}
+.tot-line{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;font-size:15px}
+.tot-line .adorn{width:132px}
+.tot-line .in{min-height:44px}
+.tot-line.big{font-weight:800;font-size:18px;border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.tot-line.big .adorn{width:160px}
+.tot-line.big .in{min-height:52px;font-size:20px;font-weight:800}
+.tip-q{margin:10px 0 8px;font-size:15px}
+.tips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tip{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;border:0;border-radius:var(--r-sm);background:var(--field);cursor:pointer}
+.tip small{color:var(--muted);font-size:13px}
+.tip[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.tip[aria-pressed="true"] small{color:inherit}
+.tip-amt{margin-top:8px}
+
+/* While the photo is read, a light passes down it. */
+.reading{display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:16px}
+.reading h1{margin:20px 0 6px;font-size:24px}
+.reading-photo{position:relative;width:min(64vw,260px);height:min(52vh,380px);border-radius:var(--r);overflow:hidden;background:var(--field)}
+.reading-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.reading-photo i{position:absolute;left:0;right:0;top:0;height:34%;background:linear-gradient(transparent,rgba(255,255,255,.55));border-bottom:2px solid #fff;animation:read 1.8s ease-in-out infinite alternate}
+@keyframes read{from{transform:translateY(-100%)}to{transform:translateY(200%)}}
+
+/* People you've split with, and the table arriving. */
+.crews{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px}
+.crew{flex:none;max-width:240px;display:flex;flex-direction:column;align-items:flex-start;min-height:56px;justify-content:center;padding:8px 16px;border:0;border-radius:var(--r-sm);background:var(--accent-soft);color:var(--accent-text);cursor:pointer;text-align:left}
+.crew small{font-size:13px}
+.chip.add{border:0;min-height:44px;padding:0 14px;cursor:pointer}
+.payee{display:flex;align-items:center;gap:12px;padding:8px 16px;margin-bottom:4px}
+.payee .grow{display:flex;flex-direction:column}
+.invite{text-align:center}
+.qr-box{width:min(56vw,216px);aspect-ratio:1;margin:4px auto 16px;padding:12px;border-radius:12px;background:#fff;color:#000}
+.qr{display:block;width:100%;height:100%}
+.arrived{margin:12px 0 0;color:var(--ok);font-weight:600}
+
 /* Choices and the privacy switch: whole cards are the target. */
 .choices{display:grid;gap:8px}
 .choices.two{grid-template-columns:1fr 1fr}
@@ -271,6 +323,11 @@ details.more-ways[open] > summary::before{content:'− '}
 .legend b{color:var(--ink)}
 .open-card{box-shadow:var(--shadow),inset 0 0 0 1.5px var(--pend-soft)}
 .open-card .card-h b{color:var(--pend)}
+.left > summary{list-style:none;cursor:pointer}
+.left > summary::-webkit-details-marker{display:none}
+.left > summary .note{display:flex;align-items:center;justify-content:space-between;margin:0}
+.left[open] > summary .chev{transform:rotate(225deg);margin-bottom:-4px}
+.link.in-line{padding:10px 2px;margin:-10px 0;font-size:inherit}
 .person-card{margin-bottom:0;padding:12px 14px}
 .person-card.due{box-shadow:var(--shadow),inset 4px 0 0 var(--pend)}
 .person-card.check{box-shadow:var(--shadow),inset 4px 0 0 var(--accent)}

@@ -1,6 +1,6 @@
 // The tab page: start a tab (host), assign or claim items, pay, and the host's panel.
 // The host comes first: they enter the receipt, assign what they know, and send the link for the rest.
-import { HOST, SLACK, PALETTE, compute, people as peopleOf, itemsTotal, tidyName, slotsOf, extrasParts } from './split.mjs';
+import { HOST, SLACK, PALETTE, compute, people as peopleOf, itemsTotal, tidyName, calmName, slotsOf, extrasParts } from './split.mjs';
 import { LOGOS } from './logos.mjs';
 import { installMotion, still, dur, ease, anim, collapse, EXIT_EASE, liveY, hold } from './motion.mjs';
 
@@ -133,6 +133,26 @@ function rememberTab() {
   store.set('tab-recent', JSON.stringify(list.slice(0, 8)));
 }
 
+// The people on tabs this phone has hosted, newest first, so the next tab with them is one tap. Kept on this
+// phone only. One entry per tab, updated as people join it.
+function rememberCrew() {
+  if (!T || !isHost) return;
+  const names = peopleOf(T).filter((p) => p.id !== me).map((p) => p.name);
+  if (!names.length) return;
+  const list = readJSON('tab-crews', []).filter((x) => x && x.id !== tabId);
+  const at = readJSON('tab-crews', []).findIndex((x) => x && x.id === tabId);
+  list.splice(Math.max(0, at), 0, { id: tabId, names });
+  store.set('tab-crews', JSON.stringify(list.slice(0, 12)));
+}
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function crews() {
+  const seen = new Set();
+  return readJSON('tab-crews', []).filter((x) => x && Array.isArray(x.names) && x.names.length).filter((x) => {
+    const k = x.names.map((n) => n.toLowerCase()).sort().join('|');
+    return seen.has(k) ? false : seen.add(k);
+  });
+}
+
 /* ---------- Talking to the server ---------- */
 function body(extra) { return Object.assign({ t: tabId, device: DEVICE, actor: me || undefined, key: hostKey || undefined }, extra); }
 async function post(b) {
@@ -160,9 +180,12 @@ const S = {
   step: 'photo', title: '', items: [], charge: '', tax: '', receipt: null, check: null, scan: null, busy: false, photo: null,
   hostName: profile.name || '', venmo: profile.venmo || '', cashapp: profile.cashapp || '', paypal: profile.paypal || '', zelle: profile.zelle || '', applecash: profile.applecash || '',
   private: !!profile.private, people: [], mode: 'items',
+  // The total is worked out from the rest (auto) until someone types what the card was charged. base is the
+  // receipt's own total before a tip, when it has one; tip is a percentage, 'custom' (tipCents), or none.
+  auto: true, base: null, tip: null, tipCents: 0,
   paidBy: 'me', payer: { name: '', venmo: '', cashapp: '', paypal: '', zelle: '', applecash: '' }, // payer is used when someone else paid
 };
-const DRAFT = ['title', 'items', 'charge', 'tax', 'receipt', 'check', 'scan', 'hostName', ...WAYS, 'private', 'people', 'mode', 'paidBy', 'payer'];
+const DRAFT = ['title', 'items', 'charge', 'tax', 'receipt', 'check', 'scan', 'hostName', ...WAYS, 'private', 'people', 'mode', 'paidBy', 'payer', 'auto', 'base', 'tip', 'tipCents'];
 const hasDraft = (d) => d && ((d.items || []).some((it) => it.name || it.price) || (d.people || []).length);
 function saveDraft() { store.set('tab-draft', JSON.stringify(Object.assign({ at: Date.now() }, Object.fromEntries(DRAFT.map((k) => [k, S[k]]))))); }
 const draft = !tabId ? readJSON('tab-draft', null) : null;
@@ -184,6 +207,7 @@ function renderStart() {
   $('#dock').hidden = true;
   if (S.step === 'review') return renderReview();
   if (S.step === 'people') return renderPeople();
+  if (S.busy) return renderReading();
   const recent = readJSON('tab-recent', []).filter((x) => x && /^[a-z0-9]{10}$/.test(x.id));
   const d = readJSON('tab-draft', null);
   app.innerHTML = `
@@ -194,14 +218,21 @@ function renderStart() {
     ${hasDraft(d) ? `<div class="card resume"><div><b>Pick up where you left off</b><span class="muted">${esc(d.title || 'Your last receipt')} · ${plural((d.items || []).filter((it) => it.name).length, 'item')}</span></div>
       <div class="row2"><button type="button" class="btn sm soft" data-act="resume">Continue</button><button type="button" class="btn sm ghost" data-act="discard">Discard</button></div></div>` : ''}
     <div class="stack">
-      <label class="btn wide big" for="photo">${S.busy ? `<span class="spin"></span> ${S.warming ? 'Waking up the receipt reader…' : 'Reading the receipt…'}` : 'Take a photo of the receipt'}</label>
-      <input id="photo" type="file" accept="image/*" class="sr" ${S.busy ? 'disabled' : ''}>
-      ${S.warming ? '<p class="note" style="text-align:center;margin:0">This can take up to a minute when Splitty hasn’t been used in a while.</p>' : ''}
-      <button type="button" class="btn ghost wide" data-act="type" ${S.busy && !S.warming ? 'disabled' : ''}>Type the items instead</button>
+      <label class="btn wide big" for="photo">Take a photo of the receipt</label>
+      <input id="photo" type="file" accept="image/*" class="sr">
+      <button type="button" class="btn ghost wide" data-act="type">Type the items instead</button>
     </div>
-    <p id="scanStatus" class="sr" role="status" aria-live="polite">${S.busy ? 'Reading the receipt' : ''}</p>
     ${recent.length ? `<h2 class="group">Your tabs</h2><div class="rows">${recent.map((x) => `<a class="list-row" href="/t/${x.id}"><span class="grow"><b>${esc(x.title)}</b><small class="muted">${new Date(x.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${fmt(x.charge || 0)}${x.host ? ' · you paid' : x.payer ? ` · ${esc(x.payer)} paid` : ''}</small></span>${CHEV}</a>`).join('')}</div>` : ''}`;
   $('#photo').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) scanPhoto(f); });
+}
+
+// While it's read: your own photo with a light passing over it, so the wait is spent looking at the thing being read.
+function renderReading() {
+  app.innerHTML = `<section class="reading" role="status" aria-live="polite">
+    <div class="reading-photo">${S.preview ? `<img src="${S.preview}" alt="">` : ''}<i aria-hidden="true"></i></div>
+    <h1>${S.warming ? 'Waking up the reader…' : 'Reading the items…'}</h1>
+    ${S.warming ? '<p class="lede">This can take up to a minute when Splitty hasn’t been used in a while.</p><button type="button" class="btn ghost" data-act="type">Type the items instead</button>' : ''}
+  </section>`;
 }
 
 async function shrink(file) {
@@ -219,7 +250,9 @@ async function shrink(file) {
 let scanRun = 0; // bumped when someone gives up on a scan, so a late answer doesn't replace what they typed
 async function scanPhoto(file) {
   const run = ++scanRun;
-  S.busy = true; S.warming = false; renderStart();
+  if (S.preview) URL.revokeObjectURL(S.preview);
+  S.preview = URL.createObjectURL ? URL.createObjectURL(file) : null;
+  S.busy = true; S.warming = false; renderStart(); window.scrollTo(0, 0);
   try {
     const image = await shrink(file);
     // 503 means Netlify hasn't given the server its AI key yet. That lags for up to a minute after a
@@ -240,9 +273,13 @@ async function scanPhoto(file) {
     if (!r.ok) throw new Error(d.error || 'Couldn’t read that receipt. Try again, or type the items.');
     const rc = d.receipt || {};
     S.receipt = rc; S.check = d.check; S.scan = d.model;
-    S.title = rc.merchant || '';
-    S.items = (rc.items || []).map((it) => ({ name: tidyName(it.name || '', it.quantity || 1), qty: it.quantity || 1, price: dollars(Math.round((it.price || 0) * 100)) }));
+    S.title = calmName(rc.merchant || '');
+    S.items = (rc.items || []).map((it) => ({ name: calmName(tidyName(it.name || '', it.quantity || 1)), qty: it.quantity || 1, price: dollars(Math.round((it.price || 0) * 100)) }));
     S.charge = dollars(d.charge);
+    // A tip already on the receipt, or a card charge above its total, means the total is final. Otherwise the
+    // photo was taken before the tip, which is the usual case in the US, so the tip buttons add to that total.
+    const final = rc.tip > 0 || rc.gratuity > 0 || (rc.card_charge != null && rc.total != null && rc.card_charge > rc.total);
+    S.auto = !final && d.charge != null; S.base = S.auto ? d.charge : null; S.tip = null; S.tipCents = 0;
     S.tax = rc.tax != null ? dollars(Math.round(rc.tax * 100)) : '';
     S.photo = 'data:image/jpeg;base64,' + image; // kept in memory so the lines can be checked against it
     S.busy = false;
@@ -264,105 +301,142 @@ function reviewNumbers() {
   const fees = rc && Array.isArray(rc.fees) ? rc.fees.reduce((s, f) => s + Math.round((f.amount || 0) * 100), 0) : 0;
   return { sum, printed, inSub, sub: sum + inSub, charge: toCents(S.charge), tax, fees };
 }
-// The subtotal (items plus any fee printed with them, like a restaurant surcharge) and whether it matches the
-// receipt live in the dock, so they stay in view while lines are fixed. The note under the card charge uses the
-// same subtotal, so the two numbers on screen always add up to the charge.
-function reviewDock() {
-  const n = reviewNumbers(), sum = n.sub;
-  const matched = n.printed && Math.abs(n.printed - n.inSub - n.sum) < 1;
-  const note = matched ? '<small class="ok-text">✓ Matches the receipt</small>'
-    : n.printed ? `<small class="warn-text money">Receipt says ${fmt(n.printed)}</small>` : '<small>Before tax and tip</small>';
-  showDock(`<div class="dock-sum" aria-live="polite"><span>Subtotal</span><strong class="money">${fmt(sum)}</strong>${note}</div>
-    <button type="button" class="btn" data-act="toPeople">Next</button>`, 'review', sum);
+const TIPS = [18, 20, 22];
+const tipOf = (n) => (S.tip === 'custom' ? S.tipCents : S.tip ? Math.round(n.sub * S.tip / 100) : 0);
+// Keeps the total in step with the items, the tax and the tip, until someone types their own.
+function syncCharge() {
+  if (!S.auto) return;
+  const n = reviewNumbers(), before = S.base ?? (n.sum + (n.tax || 0) + n.fees);
+  S.charge = before > 0 ? dollars(before + tipOf(n)) : '';
+  const el = $('#charge');
+  if (el && el !== document.activeElement) el.value = S.charge;
 }
+// The dock keeps the number everyone splits in view. Whether the items match the receipt sits with the items.
+function reviewDock() {
+  const n = reviewNumbers();
+  const has = Number.isFinite(n.charge) && n.charge > 0;
+  const tip = n.tax != null && has ? n.charge - n.sum - n.tax - n.fees : null;
+  const note = !has ? 'Add the prices first' : tip > 0 ? `Includes ${fmt(tip)} tip` : tip === 0 ? (tipHtml() ? 'No tip yet. <button type="button" class="link in-line" data-act="totip">Add one</button>' : 'No tip added') : 'Tax and tip included';
+  showDock(`<div class="dock-sum" aria-live="polite"><span>Total to split</span><strong class="money">${fmt(has ? n.charge : n.sub)}</strong><small class="money">${note}</small></div>
+    <button type="button" class="btn" data-act="toPeople">Next</button>`, 'review', has ? n.charge : n.sub);
+}
+function matchNote() {
+  const n = reviewNumbers();
+  if (!n.printed) return '';
+  return Math.abs(n.printed - n.inSub - n.sum) < 1 ? '<span class="ok-text">✓ Matches the receipt</span>'
+    : `<span class="warn-text money">These add up to ${fmt(n.sub)}. The receipt says ${fmt(n.printed)}.</span>`;
+}
+// Between the items and the total: the subtotal, fees and tip as they stand. The tax and the total are fields.
+const restOf = (n) => (n.charge > 0 && n.charge >= n.sub ? extrasParts({ charge: n.charge, tax: n.tax, fees: n.fees, items: [{ cents: n.sum }] })
+  .map(([label, c]) => [label, label === 'Fees' || n.tax == null ? c - n.inSub : c]) : []); // fees printed with the items are already in the subtotal
 function reviewStatus() {
   const n = reviewNumbers();
-  const parts = [];
-  if (Number.isFinite(n.charge) && n.charge > 0) {
-    if (n.charge < n.sub) parts.push(`<p class="banner warn">The card charge is less than the subtotal. Check it.</p>`);
-    else if (n.tax != null && !(n.tax >= 0 && n.tax + n.fees <= n.charge - n.sum)) parts.push('<p class="banner warn">The tax doesn’t fit between the subtotal and the card charge. Check it.</p>');
-    else { // fees printed with the items are already in the subtotal
-      const split = extrasParts({ charge: n.charge, tax: n.tax, fees: n.fees, items: [{ cents: n.sum }] })
-        .map(([label, c]) => [label.toLowerCase(), label === 'Fees' || n.tax == null ? c - n.inSub : c]).filter(([, c]) => c > 0 || n.tax == null);
-      parts.push(`<p class="note money">${fmt(n.sub)} subtotal${split.map(([label, c]) => ` + ${fmt(c)} ${label}`).join('')}</p>`);
-    }
-  }
-  return parts.join('');
+  const line = (label, c) => `<li><span>${label}</span><span class="money">${fmt(c)}</span></li>`;
+  const showTip = S.tip == null; // with a tip button on, its amount sits beside the buttons
+  return `<ul class="lines">${line('Subtotal', n.sub)}${restOf(n).filter(([label, c]) => c > 0 && label !== 'Tax' && (label !== 'Tip' || showTip)).map(([label, c]) => line(label, c)).join('')}</ul>`;
+}
+function reviewWarn() {
+  const n = reviewNumbers();
+  if (!(n.charge > 0)) return '';
+  if (n.charge < n.sub) return '<p class="banner warn">The total is less than the items. Check it.</p>';
+  if (n.tax != null && !(n.tax >= 0 && n.tax + n.fees <= n.charge - n.sum)) return '<p class="banner warn">The tax doesn’t fit between the items and the total. Check it.</p>';
+  return '';
+}
+function tipHtml() {
+  const n = reviewNumbers();
+  if ((!S.auto && S.base == null && S.receipt) || !n.sub) return ''; // the receipt already has the tip
+  const chip = (v, label, sub) => `<button type="button" class="tip" data-act="tip" data-v="${v}" aria-pressed="${String(S.tip) === String(v)}"><b>${label}</b><small class="money">${sub}</small></button>`;
+  return `<p class="tip-q" id="tipQ">Left a tip?</p><div class="tips" role="group" aria-labelledby="tipQ">${TIPS.map((p) => chip(p, p + '%', fmt(Math.round(n.sub * p / 100)))).join('')}${chip('custom', 'Other', S.tip === 'custom' && S.tipCents ? fmt(S.tipCents) : 'Amount')}</div>
+    ${S.tip === 'custom' ? `<div class="adorn tip-amt"><span aria-hidden="true">$</span><input id="tipAmt" class="in money" inputmode="decimal" aria-label="Tip in dollars" value="${S.tipCents ? dollars(S.tipCents) : ''}" placeholder="Tip" autocomplete="off"></div>` : ''}`;
+}
+const reviewParts = () => [['#reviewStatus', reviewStatus()], ['#reviewWarn', reviewWarn()], ['#matchNote', matchNote()], ['#tipBox', tipHtml()]];
+function refreshReview() {
+  syncCharge();
+  for (const [sel, h] of reviewParts()) if (sel !== '#tipBox' || !$('#tipAmt') || document.activeElement !== $('#tipAmt')) setHTML($(sel), h); // never under a finger that's typing
+  reviewDock();
 }
 function renderReview() {
+  syncCharge();
   const rc = S.receipt || {};
   const notes = [];
   if (rc.gratuity) notes.push(`This receipt already includes a ${fmt(Math.round(rc.gratuity * 100))} gratuity, so no extra tip is needed.`);
   if (rc.tip && rc.tip_included_in_total === false) notes.push(`Includes the ${fmt(Math.round(rc.tip * 100))} tip written below the total.`);
-  if (rc.card_charge == null && rc.total != null && !rc.tip) notes.push('If you added a tip when you paid, include it.');
   app.innerHTML = `
-    <h1>${S.receipt ? 'Check the receipt' : 'Add the items'}</h1>
-    ${S.photo ? `<button type="button" class="photo-btn" data-act="photo"><img src="${S.photo}" alt=""><span><b>See the receipt</b><small class="muted">Tap to compare</small></span>${CHEV}</button>` : ''}
+    <h1>${S.receipt ? 'Look right?' : 'Add the items'}</h1>
+    <div class="title-row"><label class="sr" for="tTitle">Name this tab</label>
+      <input id="tTitle" class="title-in" value="${esc(S.title)}" placeholder="Name this tab" maxlength="60" autocomplete="off">
+      ${S.photo ? `<button type="button" class="photo-chip" data-act="photo"><img src="${S.photo}" alt=""><span>See photo</span></button>` : ''}</div>
+    ${S.receipt ? '<p class="note intro">Tap anything that’s off to fix it.</p>' : ''}
+    <div class="items-edit${S.receipt ? ' read' : ''}" id="itemsEdit">${S.items.map(itemRow).join('')}</div>
+    <div class="under-items"><p id="matchNote" class="note" role="status" aria-live="polite"></p><button type="button" class="link" data-act="addline">+ Add a line</button></div>
     <div class="card totals">
-      <label class="f" for="charge" style="margin-top:0">Total charged to the card, with tip</label>
-      <div class="adorn big"><span aria-hidden="true">$</span><input id="charge" class="in money" inputmode="decimal" value="${esc(S.charge)}" placeholder="0.00" autocomplete="off"></div>
+      <div id="reviewStatus" role="status" aria-live="polite"></div>
+      ${S.tax || S.askTax ? `<label class="tot-line" for="tax"><span>Tax</span><span class="adorn"><span aria-hidden="true">$</span><input id="tax" class="in money" inputmode="decimal" value="${esc(S.tax)}" placeholder="0.00" autocomplete="off"></span></label>` : ''}
+      <div id="tipBox"></div>
+      <label class="tot-line big" for="charge"><span>Total</span><span class="adorn"><span aria-hidden="true">$</span><input id="charge" class="in money" inputmode="decimal" value="${esc(S.charge)}" placeholder="0.00" autocomplete="off"></span></label>
+      <div id="reviewWarn" role="status" aria-live="polite"></div>
       ${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}
-      ${S.tax || S.askTax ? `<label class="f" for="tax">Tax on the receipt</label>
-      <div class="adorn"><span aria-hidden="true">$</span><input id="tax" class="in money" inputmode="decimal" value="${esc(S.tax)}" placeholder="0.00" autocomplete="off"></div>` : ''}
-      <div id="reviewStatus" role="status" aria-live="polite">${reviewStatus()}</div>
-      ${S.tax || S.askTax ? '' : '<p class="note ask">Want tax and tip shown separately? <button type="button" class="link" data-act="addtax">Add the tax</button></p>'}
+      ${S.tax || S.askTax ? '' : '<p class="note ask">Want tax shown separately? <button type="button" class="link" data-act="addtax">Add the tax</button></p>'}
     </div>
-    <label class="f" for="tTitle">Name this tab</label>
-    <input id="tTitle" class="in" value="${esc(S.title)}" placeholder="Friday dinner" maxlength="60" autocomplete="off">
-    <h2>Items</h2>
-    <div class="items-edit" id="itemsEdit">${S.items.map(itemRow).join('')}</div>
-    <button type="button" class="btn ghost wide add-line" data-act="addline">+ Add a line</button>
     <div class="sh-foot"><button type="button" class="link" data-act="restart">Start over</button></div>`;
+  for (const [sel, h] of reviewParts()) setHTML($(sel), h);
   reviewDock();
 }
-const itemRow = (it, k) => `<div class="ie" data-k="${k}">
+// A line reads as a line until it's tapped: scanned lines are nearly always right, so they don't start as a form.
+const isRead = (it) => !!S.receipt && !it.open && it.name.trim() && it.price;
+const itemRow = (it, k) => (isRead(it) ? `<button type="button" class="il" data-act="editline" data-k="${k}" aria-label="Edit ${esc(it.name)}, ${fmt(toCents(it.price))}">
+    <span class="il-q">${esc(it.qty)}</span><span class="il-n">${esc(it.name)}</span><span class="money">${fmt(toCents(it.price))}</span></button>`
+  : `<div class="ie" data-k="${k}">
   <input class="in ie-name" data-f="name" aria-label="Item ${k + 1} name" value="${esc(it.name)}" placeholder="Item ${k + 1}" maxlength="60" autocomplete="off">
   <button type="button" class="x" data-act="delline" data-k="${k}" aria-label="Remove item ${k + 1}">×</button>
   <div class="ie-sub">
     <label class="adorn sm"><span>Qty</span><input class="in" data-f="qty" aria-label="Item ${k + 1} quantity" inputmode="numeric" value="${esc(it.qty)}"></label>
     <label class="adorn sm price"><span>$</span><input class="in money" data-f="price" aria-label="Item ${k + 1} line total in dollars" inputmode="decimal" value="${esc(it.price)}" placeholder="Line total"></label>
-  </div></div>`;
+  </div></div>`);
 
+/* Names are optional (anyone with the link can add themselves), and the people you split with before are one
+   tap away. Who gets paid is a form the first time and a line after that; the two rare cases, someone else
+   paid and an even split, are asked about quietly at the end. */
 function renderPeople() {
   const other = S.paidBy === 'other';
+  const taken = (n) => S.people.some((x) => sameName(x, n)) || (S.hostName && sameName(S.hostName, n)) || (other && S.payer.name && sameName(S.payer.name, n));
+  const groups = crews().filter((c) => c.names.length > 1 && c.names.some((n) => !taken(n))).slice(0, 3);
+  const known = [...new Map(crews().flatMap((c) => c.names).map((n) => [n.toLowerCase(), n])).values()].filter((n) => !taken(n)).slice(0, 8);
   const extra = WAYS.slice(1).some((k) => (other ? S.payer[k] : S[k]));
-  const ways = other
-    ? `${payField('venmo', S.payer.venmo, 'p_', 'Their Venmo username')}
-      <details class="more-ways" ${extra ? 'open' : ''}><summary>Cash App, PayPal, Zelle or Apple Cash</summary>${WAYS.slice(1).map((k) => payField(k, S.payer[k], 'p_', `Their ${PAY[k].field}`)).join('')}</details>`
-    : `${payField('venmo', S.venmo)}
-      <details class="more-ways" ${extra ? 'open' : ''}><summary>Cash App, PayPal, Zelle or Apple Cash</summary>${WAYS.slice(1).map((k) => payField(k, S[k])).join('')}</details>`;
+  const pre = other ? 'p_' : '', from = other ? S.payer : S;
+  const ways = `${payField('venmo', from.venmo, pre, other ? 'Their Venmo username' : undefined)}
+      <details class="more-ways" ${extra ? 'open' : ''}><summary>Cash App, PayPal, Zelle or Apple Cash</summary>${WAYS.slice(1).map((k) => payField(k, from[k], pre, other ? `Their ${PAY[k].field}` : undefined)).join('')}</details>`;
   const you = `<label class="f" for="hostName" style="margin-top:0">Your name</label><input id="hostName" class="in" value="${esc(S.hostName)}" maxlength="24" autocomplete="given-name" placeholder="Your name">`;
+  const mine = WAYS.filter((k) => S[k]);
+  const set = !S.editMe && profile.name && S.hostName.trim() && mine.length;
+  const payee = other ? `<div class="card">
+      <label class="f" for="payerName" style="margin-top:0">Who paid</label><input id="payerName" class="in" value="${esc(S.payer.name)}" maxlength="24" autocomplete="off" autocapitalize="words" placeholder="Their name">
+      ${ways}</div>
+    <div class="card">${you}</div>`
+    : set ? `<div class="card payee"><span class="grow"><b>${esc(S.hostName)}</b><small class="muted">${esc(mine.map((k) => PAY[k].name).join(', '))}</small></span><button type="button" class="link" data-act="editme">Change</button></div>`
+      : `<div class="card">${you}${ways}</div>`;
   app.innerHTML = `
     <h1>Who was there?</h1>
-    <h2>Who paid?</h2>
-    <div class="choices two" role="radiogroup">
-      <label class="choice"><input type="radio" name="paidBy" value="me" ${other ? '' : 'checked'}><span><b>Me</b></span></label>
-      <label class="choice"><input type="radio" name="paidBy" value="other" ${other ? 'checked' : ''}><span><b>Someone else</b></span></label>
-    </div>
-    ${other ? `<div class="card" style="margin-top:14px">
-      <label class="f" for="payerName" style="margin-top:0">Who paid</label><input id="payerName" class="in" value="${esc(S.payer.name)}" maxlength="24" autocomplete="off" autocapitalize="words" placeholder="Their name">
-      ${ways}
-    </div>
-    <div class="card">${you}</div>` : `<div class="card" style="margin-top:14px">${you}
-      ${ways}
-    </div>`}
-    <label class="f" for="addName">Everyone else</label>
-    <form id="addForm" class="row2" autocomplete="off"><input id="addName" class="in" placeholder="Name (or several, with commas)" maxlength="200" enterkeyhint="done" autocapitalize="words"><button class="btn soft" type="submit" style="flex:0 0 auto">Add</button></form>
+    <p class="lede">Add who you can. Anyone else adds themselves from the link.</p>
+    ${groups.length ? `<div class="crews">${groups.map((c) => `<button type="button" class="crew" data-act="addcrew" data-id="${esc(c.id)}"><b>${esc(c.names.slice(0, 3).join(', '))}${c.names.length > 3 ? ` +${c.names.length - 3}` : ''}</b><small>Same group again</small></button>`).join('')}</div>` : ''}
+    <form id="addForm" class="row2" autocomplete="off"><label class="sr" for="addName">Add people</label><input id="addName" class="in" placeholder="Name (or several, with commas)" maxlength="200" enterkeyhint="done" autocapitalize="words"><button class="btn soft" type="submit" style="flex:0 0 auto">Add</button></form>
+    ${known.length ? `<div class="chips known" role="group" aria-label="People you’ve split with">${known.map((n) => `<button type="button" class="chip add" data-act="addknown" data-n="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>` : ''}
     <div class="chips" id="chips">${S.people.map((n, k) => `<span class="chip">${av({ name: n, color: k + 1 })}${esc(n)}<button type="button" data-act="delname" data-k="${k}" aria-label="Remove ${esc(n)}">×</button></span>`).join('')}</div>
-    <h2>How to split</h2>
-    <div class="choices two" role="radiogroup">
-      <label class="choice"><input type="radio" name="mode" value="items" ${S.mode === 'items' ? 'checked' : ''}><span><b>By what each had</b></span></label>
-      <label class="choice"><input type="radio" name="mode" value="even" ${S.mode === 'even' ? 'checked' : ''}><span><b>Evenly</b></span></label>
-    </div>
+    <h2>${other ? 'Who gets paid back' : 'You get paid back'}</h2>
+    ${payee}
+    <p class="note ask">${other ? 'You paid after all? <button type="button" class="link" data-act="paidby" data-v="me">Switch back to you</button>' : 'Someone else paid? <button type="button" class="link" data-act="paidby" data-v="other">Set it up for them</button>'}</p>
+    <p class="note ask">${S.mode === 'even' ? 'Splitting evenly between everyone. <button type="button" class="link" data-act="mode" data-v="items">Split by what each had</button>' : 'Everyone shared everything? <button type="button" class="link" data-act="mode" data-v="even">Split it evenly</button>'}</p>
 `;
   showDock('<button type="button" class="btn wide" data-act="create">Create the tab</button>', 'people');
   $('#addForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const names = $('#addName').value.split(/[,\n]/).map((n) => n.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean);
-    if (!names.length) return;
-    for (const n of names) if (!S.people.some((x) => x.toLowerCase() === n.toLowerCase())) S.people.push(n);
-    saveDraft(); renderPeople(); $('#addName').focus();
+    if (names.length) { addNames(names); $('#addName').focus(); }
   });
+}
+function addNames(names) {
+  for (const n of names) if (!S.people.some((x) => sameName(x, n)) && !(S.hostName && sameName(S.hostName, n))) S.people.push(n);
+  saveDraft(); renderPeople();
 }
 
 // The field already shows @ or $, so a typed one is dropped.
@@ -374,23 +448,15 @@ document.addEventListener('input', dropPrefix, true);
 app.addEventListener('input', (e) => {
   if (tabId) return;
   const row = e.target.closest('.ie');
-  if (row) { S.items[Number(row.dataset.k)][e.target.dataset.f] = e.target.value; setHTML($('#reviewStatus'), reviewStatus()); reviewDock(); saveDraft(); return; }
-  if (e.target.id === 'charge') { S.charge = e.target.value; setHTML($('#reviewStatus'), reviewStatus()); }
-  if (e.target.id === 'tax') { S.tax = e.target.value; setHTML($('#reviewStatus'), reviewStatus()); }
+  if (row) { S.items[Number(row.dataset.k)][e.target.dataset.f] = e.target.value; refreshReview(); saveDraft(); return; }
+  if (e.target.id === 'charge') { S.charge = e.target.value; S.auto = !S.charge.trim(); S.tip = null; refreshReview(); } // cleared: work it out again
+  if (e.target.id === 'tax') { S.tax = e.target.value; refreshReview(); }
+  if (e.target.id === 'tipAmt') { const c = toCents(e.target.value); S.tipCents = c > 0 ? c : 0; S.auto = true; refreshReview(); }
   if (e.target.id === 'tTitle') S.title = e.target.value;
   if (e.target.id === 'hostName') S.hostName = e.target.value;
   if (WAYS.includes(e.target.id)) S[e.target.id] = e.target.value;
   if (e.target.id === 'payerName') S.payer.name = e.target.value;
   if (e.target.id.startsWith('p_') && WAYS.includes(e.target.id.slice(2))) S.payer[e.target.id.slice(2)] = e.target.value;
-  if (e.target.name === 'mode') S.mode = e.target.value;
-  if (e.target.id === 'private') S.private = e.target.checked;
-  saveDraft();
-});
-app.addEventListener('change', (e) => {
-  if (tabId) return;
-  if (e.target.name === 'paidBy') { if (S.paidBy !== e.target.value) { S.paidBy = e.target.value; saveDraft(); renderPeople(); } return; }
-  if (e.target.name === 'mode') S.mode = e.target.value;
-  if (e.target.id === 'private') S.private = e.target.checked;
   saveDraft();
 });
 
@@ -418,7 +484,7 @@ async function createTab() {
   const other = S.paidBy === 'other';
   if (other && !S.payer.name.trim()) { toast('Enter who paid'); $('#payerName').focus(); return; }
   if (!S.hostName.trim()) { toast('Enter your name'); $('#hostName').focus(); return; }
-  if (other && S.payer.name.trim().toLowerCase() === S.hostName.trim().toLowerCase()) { toast('If you paid, pick “I did”'); return; }
+  if (other && S.payer.name.trim().toLowerCase() === S.hostName.trim().toLowerCase()) { toast('You’re both the payer and yourself. If you paid, tap “Switch back to you”.'); return; }
   const btn = document.querySelector('[data-act="create"]'); btn.disabled = true;
   try {
     const title = S.title.trim() || `Tab · ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
@@ -432,8 +498,8 @@ async function createTab() {
     store.set('tab-host:' + tabId, hostKey); store.set('tab-me:' + tabId, me);
     history.pushState(null, '', '/t/' + tabId);
     T = d.state; view = 'people';
-    rememberTab();
-    renderAll(); poll();
+    rememberTab(); rememberCrew();
+    renderAll(); poll(); window.scrollTo(0, 0);
   } catch (e) { toast(e.message); btn.disabled = false; }
 }
 
@@ -441,17 +507,30 @@ function startClick(e) {
   if (tabId) return;
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
-  if (a === 'type') { scanRun++; S.busy = false; S.warming = false; S.receipt = null; S.scan = null; if (!S.items.length) S.items = [{ name: '', qty: 1, price: '' }, { name: '', qty: 1, price: '' }]; go('review'); app.querySelector('.ie input').focus(); }
+  if (a === 'type') { scanRun++; S.busy = false; S.warming = false; S.receipt = null; S.scan = null; S.base = null; if (!S.items.length) S.items = [{ name: '', qty: 1, price: '' }, { name: '', qty: 1, price: '' }]; go('review'); app.querySelector('.ie input').focus(); }
   if (a === 'resume') { Object.assign(S, readJSON('tab-draft', {})); go('review'); }
   if (a === 'discard') { const was = store.get('tab-draft'); store.set('tab-draft', null); renderStart(); toast('Draft discarded', { undo: () => { store.set('tab-draft', was); renderStart(); } }); }
   if (a === 'photo') openSheet({ type: 'photo' });
-  if (a === 'addline') { S.items.push({ name: '', qty: 1, price: '' }); saveDraft(); renderStart(); const ins = app.querySelectorAll('.ie'); ins[ins.length - 1].querySelector('input').focus(); }
+  if (a === 'addline') { S.items.push({ name: '', qty: 1, price: '', open: true }); saveDraft(); renderStart(); const ins = app.querySelectorAll('.ie'); ins[ins.length - 1].querySelector('input').focus(); }
+  if (a === 'editline') { const k = Number(b.dataset.k); S.items[k].open = true; renderReview(); const el = app.querySelector(`.ie[data-k="${k}"] [data-f="price"]`); if (el) { el.focus(); el.select(); } }
+  if (a === 'tip') {
+    const v = b.dataset.v === 'custom' ? 'custom' : Number(b.dataset.v);
+    S.tip = S.tip === v ? null : v; S.auto = true; saveDraft(); refreshReview();
+    if (S.tip === 'custom') $('#tipAmt').focus();
+    saveDraft();
+  }
+  if (a === 'totip') { const t = $('#tipBox'); if (t.scrollIntoView) t.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' }); }
+  if (a === 'addknown') addNames([b.dataset.n]);
+  if (a === 'addcrew') { const c = crews().find((x) => x.id === b.dataset.id); if (c) addNames(c.names); }
+  if (a === 'editme') { S.editMe = true; renderPeople(); $('#hostName').focus(); }
+  if (a === 'paidby') { S.paidBy = b.dataset.v; saveDraft(); renderPeople(); if (S.paidBy === 'other') $('#payerName').focus(); }
+  if (a === 'mode') { S.mode = b.dataset.v; saveDraft(); renderPeople(); }
   if (a === 'delline') { S.items.splice(Number(b.dataset.k), 1); saveDraft(); renderStart(); }
-  if (a === 'toPeople') { try { validItems(); } catch (err) { toast(err.message); return; } const c = toCents(S.charge); if (!Number.isInteger(c) || c <= 0) { toast('Enter what the card was charged'); $('#charge').focus(); return; } go('people'); }
+  if (a === 'toPeople') { try { validItems(); } catch (err) { toast(err.message); return; } const c = toCents(S.charge); if (!Number.isInteger(c) || c <= 0) { toast('Enter what the card was charged'); $('#charge').focus(); return; } S.items.forEach((it) => { it.open = false; }); go('people'); }
   if (a === 'addtax') { S.askTax = true; renderReview(); $('#tax').focus(); }
   if (a === 'restart') {
     const was = JSON.stringify(S);
-    Object.assign(S, { items: [], charge: '', tax: '', askTax: false, receipt: null, check: null, scan: null, title: '', photo: null });
+    Object.assign(S, { items: [], charge: '', tax: '', askTax: false, receipt: null, check: null, scan: null, title: '', photo: null, auto: true, base: null, tip: null, tipCents: 0 });
     store.set('tab-draft', null); go('photo');
     toast('Started over', { undo: () => { Object.assign(S, JSON.parse(was)); go('review'); } });
   }
@@ -471,6 +550,7 @@ const pend = new Map(); // even split: "item|person" -> 1 (in) or 0 (out), not y
 let pendOps = []; // itemized: slot changes not yet saved, in order
 const openPeople = new Set();
 const openCards = new Set(); // person cards the viewer has expanded
+let showLeft = false; // the folded list of unclaimed items has been opened
 let landed = false; // whether this person has been shown where they start: their bill, or the items if they have none
 let fixing = false; // came to the items from the bill, so Back returns to it
 let sheet = null;
@@ -532,10 +612,20 @@ function accept(st) {
   if (T && st.rev < T.rev) return;
   st.items = (st.items || []).map((it) => Object.assign({}, it, { name: tidyName(it.name, it.qty) }));
   st.payer = st.payer || {};
+  const was = T;
   T = st;
+  if (isHost) greet(was);
   if (me && !T.people[me]) { me = null; store.set('tab-me:' + tabId, null); toast('You’re no longer on this tab. Pick your name again.'); }
   if (editFor && !T.people[editFor]) editFor = null;
   renderAll();
+}
+
+// The host hears each person arrive the first time they open the tab, and the group is saved for next time.
+function greet(was) {
+  rememberCrew();
+  if (!was) return;
+  const came = peopleOf(T).filter((p) => p.here && p.id !== me && p.id !== HOST && !(was.people[p.id] && was.people[p.id].here)).map((p) => p.name);
+  if (came.length && !app.querySelector('.invite')) toast(came.length > 2 ? `${came.slice(0, -1).join(', ')} and ${came.at(-1)} are in` : `${came.join(' and ')} ${came.length > 1 ? 'are' : 'is'} in`);
 }
 
 let flushT = null, flushing = false;
@@ -807,10 +897,17 @@ function peoplePanel(C) {
       <p class="note">Add ${payerYou('your', `${esc(T.payer.name)}’s`)} Venmo, Cash App, PayPal, Zelle or Apple Cash and they’ll get a pay button with the amount filled in.</p>
       <div class="acts"><button type="button" class="btn sm soft" data-act="settings">Add a way to pay</button></div></div>`;
   }
-  if (C.openItems.length || Math.abs(C.pool) > SLACK) {
+  // Until someone picks something there is nothing for the host to chase: the next step is getting the table in.
+  const fresh = isHost && !T.closed && !T.pool && (T.mode === 'even' ? !others.some((r) => r.p.paid != null) : !T.items.some((it) => C.info[it.id].ent.length));
+  if (fresh) html += inviteCard();
+  else if (C.openItems.length || Math.abs(C.pool) > SLACK) {
     const n = C.openItems.length;
-    html += `<div class="card open-card"><div class="card-h"><h3>${n ? `${plural(n, 'item')} not claimed yet` : 'Not covered yet'}</h3><b class="money">${fmt(C.pool)}</b></div>
-`;
+    // While people are still picking, what's left is news, not a to-do list: it stays folded, with who you're waiting on.
+    const waiting = T.closed ? [] : others.filter((r) => !r.lines.length && r.p.paid == null).map((r) => r.p.name);
+    const fold = isHost && n > 0 && waiting.length > 0;
+    if (fold && !C.byId[me].lines.length && !waiting.includes(nameOf(me))) waiting.unshift('you');
+    const head = `<div class="card-h"><h3>${n ? `${plural(n, 'item')} not claimed yet` : 'Not covered yet'}</h3><b class="money">${fmt(C.pool)}</b></div>`;
+    html += fold ? `<details class="card open-card left" ${showLeft ? 'open' : ''}><summary>${head}<p class="note">Waiting on ${esc(waiting.length > 3 ? `${waiting.slice(0, 2).join(', ')} and ${waiting.length - 2} more` : waiting.join(', ').replace(/, ([^,]*)$/, ' and $1'))}<span class="chev" aria-hidden="true"></span></p></summary>` : `<div class="card open-card">${head}`;
     if (n) {
       html += `<ul class="lines">${C.openItems.map((it) => {
         const inf = C.info[it.id];
@@ -822,7 +919,7 @@ function peoplePanel(C) {
       html += `<div class="acts"><button type="button" class="btn sm ghost" data-act="pool" data-v="spread">Split across everyone who hasn’t paid</button>
         <button type="button" class="btn sm ghost" data-act="pool" data-v="cover">${payerYou('I’ll cover it', `${esc(T.payer.name)} covers it`)}</button></div>`;
     }
-    html += '</div>';
+    html += fold ? '</details>' : '</div>';
   } else if (T.pool) {
     html += `<p class="banner ok">${T.pool === 'spread' ? 'Anything unclaimed is split across everyone who hasn’t paid.' : `${payerYou('You’re', esc(T.payer.name) + ' is')} covering anything unclaimed.`}${isHost ? ' <button type="button" class="link" data-act="pool" data-v="none">Undo</button>' : ''}</p>`;
   }
@@ -838,11 +935,28 @@ function peoplePanel(C) {
   const row = (a, label, sub = '') => `<button type="button" class="list-row" data-act="${a}"><span class="grow"><b>${label}</b>${sub ? `<small class="muted">${sub}</small>` : ''}</span>${CHEV}</button>`;
   html += `<h2 class="group">Tab</h2><div class="rows">
     ${owing && !T.closed ? row('remindall', 'Nudge the group', `${plural(owing, 'person owes', 'people owe')} ${payerYou('you')}`) : ''}
+    ${T.closed ? '' : row('qr', 'Show the QR code')}
     ${row('settings', 'Tab settings')}
     ${row('newtab', 'Start a new tab')}
     ${/^deploy-preview-/.test(location.hostname) ? `<a class="list-row" href="${LIVE}/t/${tabId}#h=${encodeURIComponent(hostKey)}"><span class="grow"><b>Open on the live site</b></span>${CHEV}</a>` : ''}
     ${T.closed ? row('reopen', 'Reopen the tab') : row('close', 'Close the tab', allDone ? 'Everyone’s square' : '')}</div>`;
   return html;
+}
+
+// The tab's QR code, drawn here from the friends' link (never the host's). The encoder loads the first time it's needed.
+let qr = null;
+function qrHtml() {
+  if (qr) return `<div class="qr-box">${qr}</div>`;
+  import('./qr.mjs').then((x) => { if (!qr) { qr = x.qrSvg(tabLink()); renderAll(); } }, () => {});
+  return '<div class="qr-box" aria-hidden="true"></div>';
+}
+function inviteCard() {
+  const here = people().filter((p) => p.here && p.id !== me && p.id !== HOST);
+  return `<div class="card invite">${qrHtml()}
+    <h3>${T.mode === 'even' ? 'Let everyone pay up' : 'Let the table do it'}</h3>
+    <p class="note">${T.mode === 'even' ? 'They scan this or open your link, and see their share.' : 'They scan this or open your link, and tap what they had.'}</p>
+    ${here.length ? `<p class="arrived" role="status"><b>${esc(here.map((p) => p.name).join(', '))}</b> ${here.length > 1 ? 'are' : 'is'} in</p>` : ''}
+    ${T.mode === 'even' ? '' : '<p class="note ask">Rather do it yourself? <button type="button" class="link" data-act="view" data-v="items">Pick for everyone</button></p>'}</div>`;
 }
 
 function personCard(r) {
@@ -1197,6 +1311,9 @@ function renderSheet(C) {
       <h3 class="sheet-h">How many each person had</h3>${counts}
       ${share || '<p class="note">If two people shared one, tap it above to pick who.</p>'}
       <div class="sh-foot">${done()}</div></div>`);
+  } else if (s.type === 'qr') {
+    setHTML(b, `<div class="sh invite"><h2 id="sheetTitle">${esc(T.title || 'The tab')}</h2><p class="sub">Point a phone’s camera at this to open the tab.</p>${qrHtml()}
+      <div class="sh-foot"><button type="button" class="btn wide" data-act="share">Share link</button>${done()}</div></div>`);
   } else if (s.type === 'mine') { // the payer's own share; everyone else has a bill
     const r = C.byId[me];
     setHTML(b, `<div class="sh"><h2 id="sheetTitle">Your share <span class="money">${fmt(r.total)}</span></h2>
@@ -1360,6 +1477,7 @@ app.addEventListener('click', (e) => {
   if (a === 'remove') removePerson(b.dataset.p);
   if (a === 'share') shareLink();
   if (a === 'settings') openSheet({ type: 'settings' });
+  if (a === 'qr') openSheet({ type: 'qr' });
   if (a === 'newtab') { location.href = '/'; return; }
   if (a === 'report') window.open(`/api/report?t=${tabId}&key=${encodeURIComponent(hostKey)}`, '_blank', 'noopener');
   if (a === 'close') openSheet({ type: 'close' });
@@ -1368,6 +1486,7 @@ app.addEventListener('click', (e) => {
 app.addEventListener('toggle', (e) => {
   const d = e.target;
   if (d.classList && d.classList.contains('more-acts')) { if (d.open) openPeople.add(d.dataset.p); else openPeople.delete(d.dataset.p); }
+  if (d.classList && d.classList.contains('left')) showLeft = d.open;
   if (d.classList && d.classList.contains('pc')) { if (d.open) openCards.add(d.dataset.p); else openCards.delete(d.dataset.p); }
 }, true);
 app.addEventListener('submit', async (e) => {
