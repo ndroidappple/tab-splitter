@@ -49,7 +49,7 @@ flowchart LR
   that returns structured lines. If the items don't add up to the receipt's subtotal, Claude Sonnet 5
   rereads it; if both miss, the result comes back flagged for the host to fix. Reading stops for the
   month at a credit cap (`SCAN_CREDIT_CAP`, default 30), so a busy month can't run up the bill.
-- **Links that say what to do.** A shared link is just the link; Messages turns it into a card with a big
+- **Links that say what to do.** A shared link is just the link; Messages turns it into a card with a
   picture and a title like "Wild Tomato: pick your items, pay Nick" and everyone's name (up to 12, then "+N more"), or "Anna, pay Nick $23.70 for Wild
   Tomato". Link previews never run JavaScript, so a Netlify Edge Function writes the title and picture
   into the page as it's served. If that fails, the plain page goes out instead. Messages saves the card
@@ -74,6 +74,13 @@ Netlify provides the Claude API key to functions on its own (`ANTHROPIC_API_KEY`
 production (15 credits each on the free plan). Pull requests get a free preview link instead, so test
 there first. Deploy previews use their own storage, so trying a preview never changes live tabs.
 
+## How it looks and moves
+
+White, one typeface, and one wine red that only marks what's yours and what's next. Every screen has the same
+parts in the same places: a title that says what this is, a line that says what to do, one number, and one
+button that says what happens next. The number and the button hold still while the lines around them change,
+so the list you pick from becomes your bill. `docs/design/brief.md` has the rules.
+
 ## Tests
 
 ```bash
@@ -95,11 +102,13 @@ Drives the real page through a whole tab on three simulated phones.
 | --- | --- |
 | `public/index.html`, `public/app.mjs` | the page |
 | `public/qr.mjs` | the tab's QR code, drawn on the phone (vendored `uqr`, MIT) |
-| `public/logos.mjs`, `public/logos/` | each payment app's official logo, with where it came from and its rules |
+| `public/page.mjs` | how one screen becomes the next: updates only what changed, and moves what stays |
+| `public/motion.mjs` | the springs behind sheets and toasts |
+| `public/fonts/` | Hanken Grotesk (OFL) |
 | `public/split.mjs` | the split math, shared by the page and the server |
 | `netlify/lib/core.mjs`, `netlify/functions/tab.mjs` | the tab API at `/api/tab` |
 | `netlify/edge-functions/tab-link.mjs`, `netlify/lib/link-card.mjs` | the link preview card for `/t/<tab id>` |
-| `netlify/functions/card.mjs`, `netlify/lib/names-card.mjs`, `netlify/card/` | the card picture with names, drawn at `/card/<tab id>/…png` |
+| `netlify/functions/card.mjs`, `netlify/lib/names-card.mjs`, `netlify/card/` | the card picture with everyone's name, drawn at `/card/<tab id>/…png` |
 | `design/link-cards/*.svg` | the card pictures, rendered at 1200×630 to `public/cards/*.jpg` |
 | `netlify/lib/store.mjs` | Netlify Blobs storage (separate per deploy preview) |
 | `netlify/lib/read-receipt.mjs`, `netlify/lib/scan.mjs`, `netlify/functions/scan.mjs` | receipt reading at `/api/scan` |

@@ -10,9 +10,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 const fmt = (c) => '$' + (c / 100).toFixed(2);
 
 const ALT = {
-  claim: 'A smiling receipt surrounded by pizza, a taco, beer and wine, each one checked off',
-  pay: 'A smiling receipt catching gold coins',
-  done: 'A happy receipt with a green check mark and confetti',
+  claim: 'A list with two lines ticked',
+  pay: 'Two ticked lines above a button',
+  done: 'A tick',
 };
 
 /** What the card says. `person` is who a personal link is for; `pay` marks a nudge to pay. */
@@ -37,14 +37,14 @@ export function cardFor(T, { person, pay } = {}) {
 /** Where the picture with everyone's name is. The address changes when the names do, so nothing shows an old one. */
 export function namesPicture(T, picture) {
   let h = 5381;
-  for (const ch of people(T).map((p) => `${p.name}/${p.color}`).join('|')) h = (h * 33 + ch.codePointAt(0)) >>> 0;
+  for (const ch of people(T).map((p) => p.name).join('|')) h = (h * 33 + ch.codePointAt(0)) >>> 0;
   return `/card/${T.id}/${picture}-${h.toString(36)}.png`;
 }
 
 export function cardTags(card, origin, url, T) {
   const names = card.names && T && people(T).length > 1;
   const img = origin + (names ? namesPicture(T, card.picture) : `/cards/${card.picture}.jpg`);
-  const alt = names ? `A smiling receipt with everyone’s name: ${people(T).map((p) => p.name).join(', ')}` : ALT[card.picture];
+  const alt = names ? `Everyone on the tab: ${people(T).map((p) => p.name).join(', ')}` : ALT[card.picture];
   return `<title>${esc(card.title)}</title>
 <meta name="description" content="${esc(card.description)}">
 <meta property="og:type" content="website">

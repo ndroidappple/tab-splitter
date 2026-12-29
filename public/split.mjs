@@ -8,10 +8,6 @@
 export const HOST = 'host';
 export const SLACK = 1; // cents of rounding we treat as settled
 
-// Person colours: deep and earthy to sit with the cream, each distinct from the next, and none in the
-// coral family, so your claims never look like a button.
-export const PALETTE = ['#0F766E', '#0369A1', '#BE185D', '#4D7C0F', '#6B21A8', '#A16207', '#1D4ED8', '#15803D', '#9D174D', '#0E7490', '#475569', '#854D0E'];
-
 // Everyone on the tab: host first, then in the order they were added.
 export function people(T) {
   return Object.entries(T.people || {}).map(([id, v]) => Object.assign({ id }, v))
@@ -69,14 +65,14 @@ function slotLabel(it, slots, p, nameOf) {
   const name = tidyName(it.name, it.qty);
   const solo = slots.filter((s) => s.length === 1 && s[0] === p).length;
   const shared = slots.filter((s) => s.length > 1 && s.includes(p));
-  if (!shared.length) return it.qty > 1 ? `${name} ×${solo}` : name;
+  if (!shared.length) return solo > 1 ? `${name} ×${solo}` : name;
   let how;
   if (shared.length === 1 && shared[0].length === 2) how = `split with ${nameOf(shared[0].find((x) => x !== p))}`;
   else {
     const sizes = new Set(shared.map((s) => s.length));
     how = sizes.size === 1 ? `split ${[...sizes][0]} ways` : 'shared';
   }
-  if (solo) return `${name} ×${solo}, plus ${shared.length > 1 ? `${shared.length} ` : 'one '}${how}`;
+  if (solo) return `${name}${solo > 1 ? ` ×${solo}` : ''}, plus ${shared.length > 1 ? `${shared.length} ` : 'one '}${how}`;
   return `${name}${shared.length > 1 ? ` ×${shared.length}` : ''}, ${how}`;
 }
 

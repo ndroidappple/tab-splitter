@@ -1,6 +1,6 @@
 # Design brief
 
-_Last updated: 2026-12-28 · Status: direction set by Nick (minimal and elegant, memorably smooth). `design/quiet.html` is a prototype of it, waiting on his yes._
+_Last updated: 2026-12-28 · Status: direction set by Nick (minimal and elegant, memorably smooth). he approved the prototype, `design/quiet.html`, and it's built into the app._
 
 ## Product
 - **Purpose:** the person who paid gets paid back without working out who had what.
@@ -36,9 +36,20 @@ Three themed directions (a diner guest check, full-color blocks, a matchbook) we
 - **Color:** white (near-black at night), ink, one grey, and one wine red. The red marks only what's yours and what's next.
 - **Shape:** lines and space. No cards, shadows, avatars or icons beyond the tick.
 
+## Every screen says what to do
+Each screen answers three questions, always in the same places:
+
+1. **What is this?** The title: "What did you have?", "Phil owes you".
+2. **What do I do?** The line under it: "Tap everything you had."
+3. **What happens next?** The button: "Review and pay", "Remind Phil". Never "Continue" or "OK".
+
+The number always has a label under it, and never counts something that might not be true yet (what nobody has
+picked isn't "owed"). When there's nothing left to do, the screen says that too. The host's screen changes with
+the tab: show the code, wait, deal with what nobody picked, collect, close.
+
 ## How it moves
 1. **The number never leaves its place.** It rolls digit by digit. Once you've paid, it settles down the page.
-2. **The button never changes shape.** Only its words change.
+2. **The button never moves or changes shape.** Only its words change.
 3. **Finished things fade first, then what's left travels.** Nothing crosses anything else on the way.
 4. One curve and about half a second for everything. Reduce Motion turns it all off.
 
