@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@netlify/blobs": "^11.1.4"
+    "@netlify/blobs": "^11.1.4",
+    "@resvg/resvg-wasm": "^2.6.2"
   },
   "scripts": {
     "test": "node tests/run.mjs",

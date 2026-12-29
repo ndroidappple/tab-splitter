@@ -23,7 +23,7 @@ async function serve(url, init = {}) {
 }
 
 // Opens the page at `path` on a fresh "phone" and returns helpers for it.
-async function phone(path) {
+async function phone(path, userAgent) {
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => console.log('PAGE ERROR:', e.stack.split('\n').slice(0, 3).join(' | ')));
   const dom = new JSDOM(html, { url: 'https://tab.test' + path, virtualConsole: vc });
@@ -32,11 +32,12 @@ async function phone(path) {
   D.showModal = function () { this.setAttribute('open', ''); };
   D.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
   w.scrollTo = () => {};
+  if (userAgent) Object.defineProperty(w.navigator, 'userAgent', { value: userAgent });
   w.open = () => null;
   w.confirm = () => true;
   w.navigator.sendBeacon = (url, blob) => { blob.text().then((body) => serve(url, { method: 'POST', body })); return true; };
   const shared = [];
-  Object.defineProperty(w.navigator, 'share', { value: async ({ text }) => { shared.push(text); }, configurable: true });
+  Object.defineProperty(w.navigator, 'share', { value: async (what) => { shared.push(what); }, configurable: true });
   Object.assign(globalThis, { window: w, document: w.document, location: w.location, history: w.history, localStorage: w.localStorage, confirm: w.confirm });
   Object.defineProperty(globalThis, 'navigator', { value: w.navigator, configurable: true });
   globalThis.fetch = (url, init) => serve(String(url), init);
@@ -95,6 +96,14 @@ await step('typing the Wild Tomato receipt shows tax, fees and tip as the differ
   await nick.type('#tTitle', 'Wild Tomato');
   await nick.type('#charge', '180.09');
   assert.match(nick.text('#reviewStatus'), /\$140\.00 subtotal \+ \$40\.09 tax, fees and tip/);
+  // Tax is only asked about, never required; adding it names the tip as well
+  assert.equal(nick.$('#tax'), null);
+  await nick.click('[data-act="addtax"]');
+  await nick.type('#tax', '12.09');
+  assert.match(nick.text('#reviewStatus'), /\$140\.00 subtotal \+ \$12\.09 tax \+ \$28\.00 tip/);
+  await nick.type('#tax', '99');
+  assert.match(nick.text('#reviewStatus'), /tax doesn’t fit/);
+  await nick.type('#tax', '12.09');
   const draft = JSON.parse(nick.w.localStorage.getItem('tab-draft'));
   assert.equal(draft.items.length, WILD.length, 'the receipt is saved as it is typed');
   assert.equal(draft.charge, '180.09');
@@ -115,6 +124,7 @@ await step('adding people and creating the tab makes Nick the host', async () =>
   assert.ok(nick.$('#dockIn [data-act="share"]'), 'sharing the link is one tap from the tab');
   assert.equal(nick.w.localStorage.getItem('tab-draft'), null, 'the draft is gone once the tab exists');
   assert.equal(raw().charge, 18009);
+  assert.equal(raw().tax, 1209);
   assert.equal(raw().payer.venmo, 'nick-szambelan');
   assert.match(nick.text('#app'), /People/);
 });
@@ -169,18 +179,22 @@ await step('a drink several people had: + once per person in the item sheet', as
 const anna = await phone('/t/PLACEHOLDER'.replace('PLACEHOLDER', tabId));
 let annaOwed;
 await step('the items page separates what needs someone from what is claimed, with names', async () => {
+  use(nick);
   await nick.click('[data-act="view"][data-v="items"]');
   const groups = [...nick.w.document.querySelectorAll('h2.group')].map((h) => h.textContent.replace(/\s+/g, ' ').trim());
   assert.match(groups[0], /^Needs someone/);
   assert.match(groups[1], /^Claimed/);
   assert.match(nick.text('#app'), /Ben/);
   await nick.click('[data-act="view"][data-v="people"]');
+  use(anna);
 });
 
 await step('Anna sees the names Nick added and taps hers', async () => {
   assert.match(anna.text('#app'), /Who are you\?/);
   assert.match(anna.text('#app'), /Anna/);
+  assert.ok(anna.w.document.body.classList.contains('focus'), 'just the names, no header');
   await anna.click(`[data-act="pick"][data-p="${pid('Anna')}"]`);
+  assert.ok(!anna.w.document.body.classList.contains('focus'), 'nothing is hers yet, so she gets the items');
   assert.match(anna.text('#dock'), /Tap what you had/);
 });
 await step('Anna claims her pizza and cider, and shares the curds with Nick', async () => {
@@ -209,10 +223,17 @@ await step('Anna claims her pizza and cider, and shares the curds with Nick', as
   assert.ok(Math.abs(annaOwed - 4500 * 18009 / 14000) < 1);
   assert.match(anna.text('#dockIn'), new RegExp('\\$' + (annaOwed / 100).toFixed(2)));
 });
-await step('Review and pay opens Venmo with the exact amount, and coming back marks her paid', async () => {
+await step('the Pay button opens Venmo with the exact amount, and coming back marks her paid', async () => {
+  assert.equal(anna.text('#dockIn [data-act="mine"]'), 'Pay Nick');
   await anna.click('#dockIn [data-act="mine"]');
-  const a = anna.$('#sheetBody a[data-act="pay"][data-how="venmo"]');
-  assert.ok(a);
+  const page = anna.text('#app');
+  assert.match(page, /Anna, you owe Nick/);
+  assert.match(page, /Large Margherita.*Tax.*Tip.*Total/);
+  assert.doesNotMatch(page, /Hot Honey/, 'nobody else’s items');
+  assert.ok(anna.w.document.body.classList.contains('focus') && anna.$('#dock').hidden, 'nothing around it');
+  const a = anna.$('#app a[data-act="pay"][data-how="venmo"]');
+  assert.ok(a.querySelector('svg.venmo-logo'));
+  assert.match(a.getAttribute('aria-label'), /^Pay \$[\d.]+ with Venmo$/);
   assert.match(a.href, /^https:\/\/venmo\.com\/nick-szambelan\?txn=pay&amount=/);
   assert.ok(a.href.includes('amount=' + (annaOwed / 100).toFixed(2)));
   await anna.click(a);
@@ -225,12 +246,16 @@ await step('Review and pay opens Venmo with the exact amount, and coming back ma
   const p = raw().people[pid('Anna')];
   assert.equal(p.paid, annaOwed);
   assert.equal(p.lock, annaOwed);
-  assert.match(anna.text('#dockIn'), /all set/);
+  assert.match(anna.text('#app'), /all set, Anna/);
+  await anna.click('#app [data-act="wrong"]');
+  assert.match(anna.text('#sheetBody'), /Undo my payment/);
+  await anna.click('#sheetBody [data-act="close-sheet"]');
   assert.ok(raw().log.some((e) => e.type === 'pay_tapped' && e.person === pid('Anna')));
 });
 
 await step('friends can open People and see everyone’s breakdown, without host buttons', async () => {
-  await anna.click('[data-act="view"][data-v="people"]');
+  await anna.click('#app [data-act="wrong"]');
+  await anna.click('#sheetBody [data-act="seetab"]');
   const t = anna.text('#app');
   assert.match(t, /Ben/);
   assert.match(t, /Large Hot Honey/);
@@ -239,26 +264,33 @@ await step('friends can open People and see everyone’s breakdown, without host
   assert.equal(anna.$('[data-act="remove"]'), null);
   assert.equal(anna.$('[data-act="pool"]'), null);
   assert.equal(anna.$('#addPerson'), null);
-  await anna.click('[data-act="view"][data-v="items"]');
+  await anna.click('#backBtn');
+  assert.match(anna.text('#app'), /all set, Anna/, 'Back returns to her bill');
 });
 
 // ---------- Ben opens his personal reminder link ----------
 const ben = await phone(`/t/${tabId}?p=${pid('Ben')}`);
 let benTotal;
-await step('Ben’s personal link opens straight to his items, marked as added by Nick', async () => {
+await step('Ben’s personal link opens straight to his bill, and he can fix his items from it', async () => {
   assert.doesNotMatch(ben.text('#app'), /Who are you\?/);
+  assert.match(ben.text('#app'), /Ben, you owe Nick/);
+  assert.match(ben.text('#app'), /1 item on the tab isn’t claimed\. Had one\?/);
+  await ben.click('#app [data-act="wrong"]');
+  await ben.click('#sheetBody [data-act="fixitems"]');
   assert.match(ben.text('#app'), /Added by Nick/);
   benTotal = compute(raw()).byId[pid('Ben')].total;
 });
 await step('"I paid another way" records $40, not the full amount', async () => {
   await ben.click('#dockIn [data-act="mine"]');
+  await ben.click('#app [data-act="ways"]');
   await ben.click('#sheetBody [data-act="other"]');
   ben.$('#amount').value = '40';
   await ben.submit('#amountForm');
   const p = raw().people[pid('Ben')];
   assert.equal(p.paid, 4000);
-  assert.match(ben.text('#dockIn'), /Still to pay/);
-  assert.match(ben.text('#dockIn'), new RegExp('\\$' + ((benTotal - 4000) / 100).toFixed(2)));
+  assert.match(ben.text('#app'), /Ben, you still owe Nick/);
+  assert.match(ben.text('#app'), /You paid.*−\$40\.00/);
+  assert.match(ben.text('#app'), new RegExp('\\$' + ((benTotal - 4000) / 100).toFixed(2)));
 });
 
 // ---------- Nick, back on his host link, settles the rest ----------
@@ -279,14 +311,38 @@ await step('Nick gives the Diet Coke to Ben and lets Ben’s remainder go', asyn
   const C = compute(raw());
   assert.equal(C.byId[pid('Ben')].settled, true);
 });
-await step('a private reminder names one person, their amount and their own link', async () => {
+await step('a private reminder is just their own link, with no message around it', async () => {
   // Re-open Ben's remainder as owed to test the wording, then undo
   await nick2.click(`[data-act="unpaid"][data-p="${pid('Ben')}"]`);
   await nick2.click(`[data-act="remind"][data-p="${pid('Ben')}"]`);
-  const msg = nick2.shared.at(-1);
-  assert.match(msg, /^Hi Ben!/);
-  assert.ok(msg.includes(`/t/${tabId}?p=${pid('Ben')}`));
-  assert.doesNotMatch(msg, /Anna/);
+  assert.deepEqual(nick2.shared.at(-1), { url: `https://tab.test/t/${tabId}?p=${pid('Ben')}` });
+  await nick2.click('[data-act="remindall"]');
+  assert.deepEqual(nick2.shared.at(-1), { url: `https://tab.test/t/${tabId}?pay=1` });
+  await nick2.click('#dockIn [data-act="share"]');
+  assert.deepEqual(nick2.shared.at(-1), { url: `https://tab.test/t/${tabId}` });
+});
+await step('a group link asks who you are once, then goes straight to your bill', async () => {
+  const n = await phone(`/t/${tabId}?pay=1`);
+  assert.match(n.text('#app'), /Who are you\?.*Nick paid for Wild Tomato/);
+  await n.click(`[data-act="pick"][data-p="${pid('Ben')}"]`);
+  assert.ok(n.$('#app .bill a[data-act="pay"][data-how="venmo"]'));
+  await n.click('#app [data-act="wrong"]');
+  await n.click('#sheetBody [data-act="switch"]');
+  assert.match(n.text('#app'), /Who are you\?/, 'a wrong tap on a name can be undone');
+  use(nick2);
+});
+await step('with no way to pay listed, the host is told and friends can still mark it paid; closing doesn’t lock them out', async () => {
+  await handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'setup', key: hostKey, venmo: '' }) }), store);
+  const host = await phone(`/t/${tabId}#h=${hostKey}`);
+  assert.match(host.text('#app'), /Friends can’t pay you from here yet/);
+  await handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'close', key: hostKey }) }), store);
+  const b = await phone(`/t/${tabId}?p=${pid('Ben')}`);
+  assert.equal(b.text('#app [data-act="other"]'), 'I paid Nick');
+  await b.click('#app [data-act="wrong"]');
+  assert.equal(b.$('#sheetBody [data-act="fixitems"]'), null, 'items are frozen');
+  await handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'reopen', key: hostKey }) }), store);
+  await handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'setup', key: hostKey, venmo: 'nick-szambelan' }) }), store);
+  use(nick2);
 });
 await step('the host adds Cash App and keeps totals private: Ben sees only his own total and both ways to pay', async () => {
   await nick2.click('[data-act="settings"]');
@@ -297,14 +353,31 @@ await step('the host adds Cash App and keeps totals private: Ben sees only his o
   assert.equal(raw().payer.cashapp, 'NickS');
   const ben2 = await phone(`/t/${tabId}?p=${pid('Ben')}`);
   assert.equal(ben2.$('.seg'), null, 'no People view for friends');
-  await ben2.click('#dockIn [data-act="mine"]');
-  assert.ok(ben2.$('#sheetBody a[data-how="venmo"]'));
+  assert.ok(ben2.$('#app .bill a[data-how="venmo"]'));
+  await ben2.click('#app [data-act="wrong"]');
+  assert.equal(ben2.$('#sheetBody [data-act="seetab"]'), null);
+  await ben2.click('#sheetBody [data-act="close-sheet"]');
+  await ben2.click('#app [data-act="ways"]');
   assert.match(ben2.$('#sheetBody a[data-how="cashapp"]').href, /^https:\/\/cash\.app\/\$NickS\/\d+\.\d\d$/);
   use(nick2);
   await nick2.click('[data-act="settings"]');
   nick2.$('#sPrivate').checked = false;
   await nick2.submit('#settingsForm');
   assert.equal(raw().private, false);
+});
+await step('Apple Cash opens Messages to the payer, and only Apple devices are offered it', async () => {
+  const setup = (f) => handle(new Request('https://tab.test/api/tab', { method: 'POST', body: JSON.stringify({ t: tabId, op: 'setup', key: hostKey, ...f }) }), store);
+  await setup({ applecash: '(555) 123-4567', zelle: 'n@example.com' });
+  const ways = async (ua) => { const b = await phone(`/t/${tabId}?p=${pid('Ben')}`, ua); await b.click('#app [data-act="ways"]'); return b; };
+  const iphone = await ways('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)');
+  assert.equal(iphone.$('#sheetBody [data-how="applecash"]').getAttribute('href'), 'sms:+15551234567');
+  assert.ok(iphone.$('#sheetBody [data-how="cashapp"] svg.cashapp-logo') && iphone.$('#sheetBody [data-how="zelle"] img.zelle-logo'), 'each wears its own logo');
+  assert.match(iphone.text('#sheetBody'), /Early Warning Services/, 'the notice Zelle asks for');
+  const android = await ways('Mozilla/5.0 (Linux; Android 16)');
+  assert.equal(android.$('#sheetBody [data-how="applecash"]'), null);
+  assert.ok(android.$('#sheetBody [data-how="cashapp"]'));
+  await setup({ applecash: '', zelle: '' });
+  use(nick2);
 });
 await step('once everyone has paid and nothing is uncovered, the totals add up to the cent and the tab closes', async () => {
   const owed = compute(raw()).byId[pid('Ben')].owed;

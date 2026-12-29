@@ -13,11 +13,13 @@ bill splitter: a no-build web page, three Netlify Functions, and Claude reading 
    what the card was actually charged, adds who was there, and picks **itemized** or **even split**.
 2. **Everyone opens the tab's link** (`/t/<tab id>`), taps their name and claims what they had. Shared
    items split evenly among whoever claimed them. In an even split, people mark only what they skipped.
-3. **Everyone pays on Venmo.** The button opens Venmo with the amount and a note filled in. Their total
-   locks the moment they pay, so later changes on the tab can't move it.
+3. **Everyone pays back.** Tapping your name opens your bill and nothing else: what you had, tax, tip, the
+   total, and a Venmo button with the amount filled in. Cash App, PayPal, Zelle and (on Apple devices)
+   Apple Cash are under "Pay another way"; Apple has no payment link, so that one opens Messages to the payer. "Something wrong?" leads to the items and the rest of the tab. Their total locks the moment they pay, so later changes
+   on the tab can't move it. Closing a tab freezes the items, but anyone who still owes can still pay.
 4. **The host tidies up.** Anything nobody claimed shows as "not covered" until the host assigns it,
-   splits it across everyone who hasn't paid yet, or covers it. **Remind privately** shares a
-   link that opens straight to their own share (`?p=<person>`).
+   splits it across everyone who hasn't paid yet, or covers it. **Remind** shares a
+   link that opens straight to their own bill (`?p=<person>`).
 
 The host's controls sit behind a private host key in their link (`#h=<host key>`), saved on their
 phone. Nobody else can change the receipt, the people or the split.
@@ -46,11 +48,19 @@ flowchart LR
   that returns structured lines. If the items don't add up to the receipt's subtotal, Claude Sonnet 5
   rereads it; if both miss, the result comes back flagged for the host to fix. Reading stops for the
   month at a credit cap (`SCAN_CREDIT_CAP`, default 30), so a busy month can't run up the bill.
+- **Links that say what to do.** A shared link is just the link; Messages turns it into a card with a big
+  picture and a title like "Wild Tomato: pick your items, pay Nick" and everyone's name (up to 12, then "+N more"), or "Anna, pay Nick $23.70 for Wild
+  Tomato". Link previews never run JavaScript, so a Netlify Edge Function writes the title and picture
+  into the page as it's served. If that fails, the plain page goes out instead. Messages saves the card
+  when it's sent, so an old message keeps its old title. The names are labels: a card is one link, so
+  Messages can't open a different page for each.
+- **Tax and tip apart.** Tax and fees come from the receipt (or are typed in), and the tip is whatever is
+  left of the card charge, so every bill adds up. With no tax entered it stays one "Tax, fees and tip" line.
 - **A report for the host.** Each tab keeps an event log that phones never receive. `/api/report`
   turns it into milestones and metrics (time to settled, share paid within 2 hours, and so on) behind
   the "See the report" link in Tab settings.
 - **No framework, no build step.** The page is plain HTML and ES modules served from `public/`. The
-  only dependency is `@netlify/blobs`.
+  only dependencies are `@netlify/blobs` and `@resvg/resvg-wasm` (draws the link picture).
 
 ## Put it online (from your phone)
 
@@ -83,8 +93,12 @@ Drives the real page through a whole tab on three simulated phones.
 | File | What it does |
 | --- | --- |
 | `public/index.html`, `public/app.mjs` | the page |
+| `public/logos.mjs`, `public/logos/` | each payment app's official logo, with where it came from and its rules |
 | `public/split.mjs` | the split math, shared by the page and the server |
 | `netlify/lib/core.mjs`, `netlify/functions/tab.mjs` | the tab API at `/api/tab` |
+| `netlify/edge-functions/tab-link.mjs`, `netlify/lib/link-card.mjs` | the link preview card for `/t/<tab id>` |
+| `netlify/functions/card.mjs`, `netlify/lib/names-card.mjs`, `netlify/card/` | the card picture with names, drawn at `/card/<tab id>/…png` |
+| `design/link-cards/*.svg` | the card pictures, rendered at 1200×630 to `public/cards/*.jpg` |
 | `netlify/lib/store.mjs` | Netlify Blobs storage (separate per deploy preview) |
 | `netlify/lib/read-receipt.mjs`, `netlify/lib/scan.mjs`, `netlify/functions/scan.mjs` | receipt reading at `/api/scan` |
 | `netlify/lib/report.mjs`, `netlify/functions/report.mjs` | the host's report at `/api/report` |

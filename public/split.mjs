@@ -8,6 +8,10 @@
 export const HOST = 'host';
 export const SLACK = 1; // cents of rounding we treat as settled
 
+// Person colours: deep and earthy to sit with the cream, each distinct from the next, and none in the
+// coral family, so your claims never look like a button.
+export const PALETTE = ['#0F766E', '#0369A1', '#BE185D', '#4D7C0F', '#6B21A8', '#A16207', '#1D4ED8', '#15803D', '#9D174D', '#0E7490', '#475569', '#854D0E'];
+
 // Everyone on the tab: host first, then in the order they were added.
 export function people(T) {
   return Object.entries(T.people || {}).map(([id, v]) => Object.assign({ id }, v))
@@ -74,6 +78,29 @@ export function apportion(target, weights) {
   exact.map((x, i) => [i, x - Math.floor(x + 1e-9)]).sort((a, b) => b[1] - a[1] || a[0] - b[0])
     .forEach(([i]) => { if (rem > 0) { base[i]++; rem--; } });
   return base;
+}
+
+// What the card was charged beyond the items, by name: [[label, cents], ...]. The tax and any fees come off
+// the receipt; the tip is whatever is left, so the parts always add up. Tabs without the tax (or where the
+// numbers don't fit) get one combined line rather than a guess.
+export const EXTRAS = 'Tax, fees and tip';
+export function extrasParts(T) {
+  const extras = (T.charge || 0) - itemsTotal(T);
+  const tax = T.tax, fees = T.fees || 0;
+  if (tax == null || extras < 0 || tax + fees > extras) return [[EXTRAS, extras]];
+  return [['Tax', tax], ['Fees', fees], ['Tip', extras - tax - fees]].filter(([, c]) => c > 0);
+}
+// One person's part of those, in whole cents that add up to their total.
+function extrasFor(T, r) {
+  const parts = extrasParts(T);
+  const share = (cents) => {
+    const cut = apportion(Math.abs(cents), parts.map(([, c]) => Math.abs(c)));
+    return parts.map(([label], k) => ({ label, amt: cents < 0 ? -cut[k] : cut[k] })).filter((x) => x.amt);
+  };
+  const beyond = r.total - Math.round(r.exact); // more than their items and extras: unclaimed items spread onto them
+  if (!r.locked && T.pool && beyond > SLACK) return [...share(r.extrasR - beyond), { label: 'Share of unclaimed items', amt: beyond }];
+  if (Math.abs(beyond) > SLACK || !parts.length) return r.extrasR ? [{ label: EXTRAS, amt: r.extrasR }] : []; // paid before something changed
+  return share(r.extrasR);
 }
 
 // Works out what everyone owes. The page passes its own view of the tab (with
@@ -151,6 +178,8 @@ export function compute(T, opts = {}) {
     r.subR = Math.round(r.sub);
     r.extrasR = r.total - r.subR;
     r.locked = isLocked(p);
+    r.extras = extrasFor(T, r);
+    apportion(r.subR, r.lines.map((l) => l.amt)).forEach((c, k) => { r.lines[k].cents = c; }); // thirds of a plate still add up
     r.owed = p.id === HOST ? 0 : r.total - (p.paid || 0) - (p.waived || 0);
     r.settled = p.id === HOST || (p.paid != null && r.owed <= SLACK);
     return r;

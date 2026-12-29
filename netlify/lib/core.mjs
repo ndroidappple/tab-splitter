@@ -61,8 +61,15 @@ function cleanZelle(v) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && !/^\d{10,11}$/.test(digits)) bad('Check the Zelle email or phone');
   return s;
 }
-const PAY_FIELDS = { venmo: cleanVenmo, cashapp: cleanCashtag, paypal: cleanPaypal, zelle: cleanZelle };
-const HOW = new Set(['venmo', 'cashapp', 'paypal', 'zelle', 'other']);
+function cleanAppleCash(v) {
+  if (v == null || v === '') return '';
+  if (typeof v !== 'string') bad('Check the Apple Cash phone number');
+  const s = v.trim().slice(0, 30);
+  if (!/^[\d\s().+-]+$/.test(s) || !/^\d{10,15}$/.test(s.replace(/\D/g, ''))) bad('Check the Apple Cash phone number');
+  return s;
+}
+const PAY_FIELDS = { venmo: cleanVenmo, cashapp: cleanCashtag, paypal: cleanPaypal, zelle: cleanZelle, applecash: cleanAppleCash };
+const HOW = new Set([...Object.keys(PAY_FIELDS), 'other']);
 const cents = (v, what, max = 10000000) => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < 0 || n > max) bad(`Check ${what}`);
@@ -148,6 +155,8 @@ export function createTab(body, now) {
     mode: body.mode === 'even' ? 'even' : 'items',
     private: body.private === true, // friends see only their own total, not everyone's
     items, charge,
+    // Off the receipt, so friends see tax and tip separately (extrasParts in split.mjs). null means not known.
+    tax: body.tax == null ? null : cents(body.tax, 'the tax'), fees: body.fees == null ? 0 : cents(body.fees, 'the fees'),
     people: {}, claims: {}, out: {}, by: {}, modes: {}, pool: null, log: [],
     slots: Object.fromEntries(items.map((it) => [it.id, Array.from({ length: it.qty }, () => [])])),
   };
@@ -179,7 +188,8 @@ export function apply(T, body, now = Date.now()) {
   if (!body || typeof body !== 'object') bad('Unknown action');
   const isHost = typeof body.key === 'string' && body.key.length > 0 && hash(body.key) === T.hostKeyHash;
   if (body.op === 'event') return phoneEvent(T, body, now);
-  if (T.closed && !(isHost && body.op === 'reopen')) bad('This tab is closed');
+  // Closing freezes the items and the people. Money can still come in: whoever owes can pay, and the host can confirm it.
+  if (T.closed && !['paid', 'unpaid', 'confirm'].includes(body.op) && !(isHost && body.op === 'reopen')) bad('This tab is closed');
   migrate(T);
   const before = summary(T);
   const r = change(T, body, now, isHost);

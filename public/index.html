@@ -3,8 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- What a link to Splitty looks like in Messages. netlify/edge-functions/tab-link.mjs swaps in a tab's own card. -->
+<!-- link-card -->
 <title>Splitty</title>
 <meta name="description" content="Split the bill in a minute: snap the receipt, say who had what, and everyone pays you back.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Splitty">
+<meta property="og:title" content="Snap the receipt, split the bill">
+<meta property="og:description" content="Everyone picks what they had and pays you back. No app or account needed.">
+<meta property="og:image" content="https://tabsplitterns.netlify.app/cards/claim.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A smiling receipt surrounded by pizza, a taco, beer and wine, each one checked off">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /link-card -->
 <meta name="theme-color" content="#F7F3EC" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171311" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -354,6 +367,43 @@ dialog.sheet.exiting{display:block;z-index:20;pointer-events:none}
 .sh h2{margin:0 0 4px;font-size:22px;letter-spacing:-.015em}
 .sh .sub{color:var(--muted);margin:0 0 14px;font-size:14.5px}
 .sh-foot{display:flex;flex-direction:column;gap:8px;margin-top:16px}
+.rows.flat{box-shadow:none;margin:6px -18px 0;border-radius:0}
+
+/* The bill: one person's page, with the header and dock out of the way. The pay button stays in reach. */
+body.focus .top{display:none}
+body.focus{padding-bottom:0}
+body.focus .wrap{padding-top:calc(28px + env(safe-area-inset-top))}
+.bill{display:flex;flex-direction:column;min-height:calc(100dvh - 28px - env(safe-area-inset-top))}
+.bill h1{margin:0 0 14px}
+.bill h1 span{display:block;font-size:17px;line-height:1.35;font-weight:600;letter-spacing:0;color:var(--muted)}
+.bill h1 .ok-text{color:var(--ok)}
+.bill h1 strong{display:block;font-size:56px;line-height:1.1;font-weight:800;letter-spacing:-.035em}
+.bill .lines li{font-size:16.5px;padding:10px 0}
+.bill .lines li.muted + li.tot{border-top:0}
+.bill .lines.after{border-top:1px solid var(--line)}
+.ask .link{padding:12px 2px;font-size:inherit}
+.bill-foot{position:sticky;bottom:0;margin:auto -16px 0;padding:22px 16px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(color-mix(in srgb,var(--bg) 0%,transparent),var(--bg) 18px)}
+.bill-foot .btn{min-height:58px;font-size:19px;border-radius:18px}
+.bill-links{display:flex;justify-content:space-evenly;gap:8px;min-height:44px}
+.bill-links .link{color:var(--muted);font-weight:600}
+
+/* Pay buttons wear the app's own colours, with its logo set apart from the words. */
+.btn.app-pay{gap:14px;min-height:58px;font-size:19px;border-radius:18px;box-shadow:none}
+.btn.app-pay .logo{flex:none;width:auto;box-sizing:content-box}
+.btn.app-pay svg.logo,.btn.app-pay .apple-text{padding-left:14px;border-left:1.5px solid color-mix(in srgb,currentColor 40%,transparent)}
+.btn.venmo{background:#008CFF;color:#FFFFFF}
+.btn.cashapp{background:#00E013;color:#000000}
+.btn.paypal{background:#003087;color:#FFFFFF}
+.btn.zelle{background:#6D1ED4;color:#FFFFFF}
+.btn.applecash{background:#000000;color:#FFFFFF}
+@media (prefers-color-scheme: dark){.btn.applecash{background:#FFFFFF;color:#000000}}
+.venmo-logo{height:19px}
+.cashapp-logo{height:24px}
+.paypal-logo{height:21px}
+.zelle-logo{height:39px}
+.apple-text{font-weight:600;line-height:24px}
+.app-pay + .note.center{margin:0 0 6px}
+.note.fine{font-size:11.5px;line-height:1.4;margin-top:14px;text-align:center}
 .paths{display:grid;gap:10px}
 .path{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;border:0;border-radius:18px;background:var(--field);padding:16px;cursor:pointer}
 .path b{font-size:16.5px}
