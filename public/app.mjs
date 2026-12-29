@@ -5,7 +5,7 @@ import { installMotion, still, dur, ease, anim, EXIT_EASE, liveY, hold } from '.
 import { patch, swap, roll } from './page.mjs';
 
 const API = '/api/tab';
-const LIVE = 'https://tabsplitterns.netlify.app';
+const LIVE = 'https://apiece.netlify.app';
 const $ = (s) => document.querySelector(s);
 const app = $('#app'), headEl = $('#head'), heroEl = $('#hero'), dockEl = $('#dock'), dockIn = $('#dockIn');
 
