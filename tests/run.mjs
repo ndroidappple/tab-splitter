@@ -160,6 +160,22 @@ await test('a closed tab still takes payments: whoever owes can pay and the host
   assert.equal((await post({ t: c.id, op: 'slots', actor: anna, changes: [{ a: 'take', i: c.state.items[1].id, p: anna }] }, s)).status, 400, 'items stay frozen');
 });
 
+await test('tax and tip are split per person and every bill adds up to the cent', async () => {
+  const T = (extra) => ({ people: { host: { name: 'Nick', t: 0 }, a: { name: 'Anna', t: 1 }, b: { name: 'Ben', t: 2 } }, mode: 'items', charge: 18009, tax: 1209, fees: 0,
+    items: [{ id: 'x', name: 'Pizza', qty: 1, cents: 10000 }, { id: 'y', name: 'Beer', qty: 1, cents: 4000 }], slots: { x: [['host', 'a', 'b']], y: [['a']] }, ...extra });
+  const bill = (t, p) => { const r = compute(t).byId[p]; assert.equal(r.lines.reduce((s, l) => s + l.cents, 0) + r.extras.reduce((s, x) => s + x.amt, 0), r.total, `${p}: lines + extras = total`); return r.extras.map((x) => x.label); };
+  assert.deepEqual(['host', 'a', 'b'].map((p) => bill(T(), p)), Array(3).fill(['Tax', 'Tip']));
+  const sum = (label) => compute(T()).res.reduce((s, r) => s + r.extras.find((x) => x.label === label).amt, 0);
+  assert.ok(Math.abs(sum('Tax') - 1209) <= 2 && Math.abs(sum('Tip') - 2800) <= 2);
+  assert.deepEqual(bill(T({ fees: 500 }), 'a'), ['Tax', 'Fees', 'Tip']);
+  assert.deepEqual(bill(T({ tax: 4009 }), 'a'), ['Tax'], 'no tip');
+  for (const t of [{ tax: null }, { tax: undefined }, { tax: 9999 }]) assert.deepEqual(bill(T(t), 'a'), ['Tax, fees and tip'], 'not known, so not guessed');
+  assert.deepEqual(bill(T({ slots: { x: [['a']], y: [[]] }, pool: 'spread' }), 'a'), ['Tax', 'Tip', 'Share of unclaimed items'], 'the beer isn’t passed off as tax');
+  const c = await post({ op: 'create', hostName: 'Nick', items: WILD, charge: 18009, tax: 1209, people: ['Anna'] }, fakeStore());
+  assert.deepEqual([c.state.tax, c.state.fees], [1209, 0]);
+  assert.equal((await post({ op: 'create', hostName: 'Nick', items: WILD, charge: 18009, tax: -5 }, fakeStore())).status, 400);
+});
+
 // ---------- Link previews ----------
 {
   const { cardFor } = await import('../netlify/lib/link-card.mjs');
@@ -188,7 +204,7 @@ await test('a closed tab still takes payments: whoever owes can pay and the host
     await post({ t: c.id, op: 'slots', actor: anna, changes: [{ a: 'take', i: c.state.items[0].id, p: anna }] }, s);
     assert.deepEqual([cardFor(T(), { person: anna }).title, cardFor(T(), { person: anna }).picture], ['Anna, pay Nick $24.00 for Wild Tomato', 'pay']);
     await post({ t: c.id, op: 'slots', key: c.hostKey, changes: [{ a: 'take', i: c.state.items[1].id, p: HOST }] }, s);
-    assert.equal(cardFor(T()).title, 'Wild Tomato: pay Nick back', 'everything is claimed');
+    assert.equal(cardFor(T()).title, 'Wild Tomato: see your share, pay Nick', 'everything is claimed');
     await post({ t: c.id, op: 'paid', p: anna, amount: 2400, actor: anna }, s);
     assert.equal(cardFor(T(), { person: anna }).title, 'Anna, you’re all set for Wild Tomato');
     assert.deepEqual([cardFor(T()).title, cardFor(T()).picture], ['Wild Tomato: all settled up', 'done']);
@@ -206,7 +222,36 @@ await test('a closed tab still takes payments: whoever owes can pay and the host
     assert.equal(res.headers.get('etag'), null);
     for (const p of ['claim', 'pay', 'done']) assert.ok(existsSync(new URL(`../public/cards/${p}.jpg`, import.meta.url)));
   });
+  await test('a shared link’s picture has everyone’s name; a personal one doesn’t', async () => {
+    await post({ t: c.id, op: 'unpaid', p: anna, key: c.hostKey }, s);
+    const { handleCard } = await import('../netlify/functions/card.mjs');
+    const { labels, MAX_NAMES } = await import('../netlify/lib/names-card.mjs');
+    const shared = (await open(`/t/${c.id}`)).og, nudge = (await open(`/t/${c.id}?pay=1`)).og, own = (await open(`/t/${c.id}?p=${anna}`)).og;
+    assert.match(shared('image'), new RegExp(`^https://splitty.test/card/${c.id}/claim-[a-z0-9]+\\.png$`));
+    assert.match(nudge('image'), /\/pay-[a-z0-9]+\.png$/);
+    assert.equal(own('image'), 'https://splitty.test/cards/pay.jpg');
+    assert.match(shared('image:alt'), /Nick, Anna$/);
+    const res = await handleCard(new Request(shared('image')), s);
+    const png = Buffer.from(await res.arrayBuffer());
+    assert.equal(res.headers.get('content-type'), 'image/png');
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+    assert.ok(png.length < 400_000, `${png.length} bytes`);
+    await post({ t: c.id, op: 'add', name: 'Zoë', key: c.hostKey }, s);
+    assert.notEqual((await open(`/t/${c.id}`)).og('image'), shared('image'), 'a new name gets a new address');
+    // What fits, and what can't be written
+    const widths = Object.fromEntries(Array.from('NickGuest0123456789+ more').map((ch) => [ch, 600]));
+    const tab = (n) => ({ people: { host: { name: 'Nick', color: 0 }, ...Object.fromEntries(Array.from({ length: n - 1 }, (_, k) => ['p' + k, { name: `Guest ${k + 1}`, color: k + 1, t: k + 1 }])) } });
+    assert.equal(labels(tab(MAX_NAMES), widths).length, 12);
+    assert.equal(labels(tab(MAX_NAMES), widths).at(-1).text, 'Nick', 'whoever paid goes last');
+    assert.deepEqual([labels(tab(15), widths).length, labels(tab(15), widths).at(-1).text], [12, '+4 more']);
+    assert.equal(labels({ people: { host: { name: 'Nick' }, a: { name: '小明', t: 1 } } }, widths), null);
+    for (const path of ['/card/zzzzzzzzzz/pay-1.png', '/card/nope/pay-1.png']) {
+      const gone = await handleCard(new Request('https://splitty.test' + path), s);
+      assert.deepEqual([gone.status, gone.headers.get('location')], [302, '/cards/pay.jpg'], 'falls back to the plain picture');
+    }
+  });
   await test('names can’t break out of the card', async () => {
+    await post({ t: c.id, op: 'paid', p: anna, amount: 2400, actor: anna }, s);
     await post({ t: c.id, op: 'setup', key: c.hostKey, title: '"><script>x</script> $& $1' }, s);
     const { html, og } = await open(`/t/${c.id}`);
     assert.equal(og('title'), '&quot;&gt;&lt;script&gt;x&lt;/script&gt; $&amp; $1: all settled up');

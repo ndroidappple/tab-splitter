@@ -14,10 +14,11 @@ export default async (req, context) => {
     const r = await fetch(new URL(`/api/tab?t=${m[1]}`, url), { signal: AbortSignal.timeout(2500) });
     if (!r.ok) return plain;
     const q = url.searchParams;
-    const card = cardFor(await r.json(), { person: q.get('p'), pay: q.has('pay') });
+    const T = await r.json();
+    const card = cardFor(T, { person: q.get('p'), pay: q.has('pay') });
     const headers = new Headers(page.headers);
     for (const h of ['etag', 'last-modified', 'content-length', 'content-encoding']) headers.delete(h); // they describe the plain page
-    return new Response(withCard(await page.text(), cardTags(card, url.origin, url.origin + url.pathname + url.search)), { status: 200, headers });
+    return new Response(withCard(await page.text(), cardTags(card, url.origin, url.origin + url.pathname + url.search, T)), { status: 200, headers });
   } catch (e) {
     console.error('link card', e);
     return plain;

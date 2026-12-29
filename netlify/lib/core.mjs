@@ -148,6 +148,8 @@ export function createTab(body, now) {
     mode: body.mode === 'even' ? 'even' : 'items',
     private: body.private === true, // friends see only their own total, not everyone's
     items, charge,
+    // Off the receipt, so friends see tax and tip separately (extrasParts in split.mjs). null means not known.
+    tax: body.tax == null ? null : cents(body.tax, 'the tax'), fees: body.fees == null ? 0 : cents(body.fees, 'the fees'),
     people: {}, claims: {}, out: {}, by: {}, modes: {}, pool: null, log: [],
     slots: Object.fromEntries(items.map((it) => [it.id, Array.from({ length: it.qty }, () => [])])),
   };
