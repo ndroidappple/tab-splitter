@@ -48,7 +48,7 @@ export function cardTags(card, origin, url, T) {
   return `<title>${esc(card.title)}</title>
 <meta name="description" content="${esc(card.description)}">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Splitty">
+<meta property="og:site_name" content="Apiece">
 <meta property="og:title" content="${esc(card.title)}">
 <meta property="og:description" content="${esc(card.description)}">
 <meta property="og:url" content="${esc(url)}">

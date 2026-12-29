@@ -63,4 +63,4 @@ the tab: show the code, wait, deal with what nobody picked, collect, close.
 - Venmo's grey pills on white, or its blue anywhere but the pay button.
 
 ## Name
-Splitty stays for now, since publishing is a while off. That app has used the name since 2020, so revisit it before any launch.
+Apiece, picked by Nick on 2026-12-28: it means what the app works out. It was Splitty before, which clashed with an App Store app that has used that name since 2020. A quick search found no App Store app called Apiece; do a trademark check before any launch.
