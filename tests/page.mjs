@@ -72,7 +72,7 @@ const iid = (name) => raw().items.find((i) => i.name === name).id;
 // ---------- Nick starts the tab by typing the receipt ----------
 const nick = await phone('/');
 await step('start screen offers a photo or typing', async () => {
-  assert.match(nick.text('main'), /Start with a photo of the receipt/);
+  assert.match(nick.text('main'), /Add a photo of the receipt.*Everyone picks what they had.*They pay you back/);
   assert.equal(nick.text('#dockIn label[for="photo"]'), 'Add a photo', 'it covers the camera, the library and files');
   assert.equal(nick.$('#photo').hasAttribute('capture'), false);
   assert.equal(nick.text('#brand'), 'Apiece — split your receipts.');
@@ -83,7 +83,7 @@ await step('Back, in the header, steps back a screen and is hidden on the start 
   assert.equal(nick.$('#backBtn').hidden, false, 'shown on Check the receipt');
   await nick.click('#backBtn');
   await nick.settle();
-  assert.match(nick.text('main'), /Start with a photo of the receipt/);
+  assert.match(nick.text('main'), /Add a photo of the receipt.*Everyone picks what they had.*They pay you back/);
   assert.equal(nick.$('#backBtn').hidden, true, 'hidden on the start screen');
   await nick.click('[data-act="type"]');
   assert.equal(nick.w.document.querySelectorAll('.ie').length, 2, 'the lines are still there');

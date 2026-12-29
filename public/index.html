@@ -67,6 +67,7 @@ h1:focus,h1:focus-visible{outline:none}
 .h{font-size:30px;line-height:1.15;font-weight:500;letter-spacing:-.02em;text-wrap:balance}
 .h .tick{position:static;display:inline-block;width:24px;height:24px;margin-left:4px;stroke-dashoffset:0;animation:tick .5s .5s var(--ease) backwards}
 @keyframes tick{from{stroke-dashoffset:20}}
+.sub:empty{display:none}
 .sub{margin-top:6px;color:var(--soft);text-wrap:pretty}
 #hero{position:sticky;top:calc(52px + env(safe-area-inset-top));z-index:3;margin:0 -24px;padding:10px 24px 12px;background:var(--bg)}
 .big{font-size:60px;line-height:1.1;font-weight:300;letter-spacing:-.045em;white-space:nowrap;font-variant-numeric:tabular-nums;transition:color .4s}
@@ -102,6 +103,13 @@ button.text:active,a.text:active{opacity:.55}
 .notice{margin:4px 0 12px;padding:14px 16px 4px;border-radius:14px;background:var(--field)}
 h2{font-size:17px;font-weight:600;margin-top:32px}
 h3{font-size:17px;font-weight:600;margin-top:28px}
+
+/* How it works, on the start screen: a thin circle around each number, and the wine red on the one that's next. */
+.steps{margin:8px 0 0;padding:0;counter-reset:step;display:grid;gap:14px}
+.steps li{counter-increment:step;display:flex;align-items:center;gap:14px;font-size:18px;color:var(--soft)}
+.steps li::before{content:counter(step);flex:none;display:grid;place-items:center;width:32px;height:32px;border:1.5px solid;border-radius:50%;font-size:16px;line-height:1;font-variant-numeric:tabular-nums}
+.steps li:first-child{color:var(--ink)}
+.steps li:first-child::before{color:var(--wine);font-weight:600}
 
 /* ---- Lines ---- */
 .line,.item,.person > details > summary{display:flex;align-items:center;gap:14px;width:100%;min-height:54px;padding:6px 0;border-bottom:1px solid var(--line)}
