@@ -218,6 +218,14 @@ function phoneEvent(T, body, now) {
   return { changed: true, quiet: true };
 }
 
+// The first time someone opens the tab as themselves. Everyone's phone hears about it, so the host can watch
+// the table arrive; later visits don't. True when this was the first.
+function arrive(T, p) {
+  if (T.people[p].here) return false;
+  T.people[p].here = true;
+  return true;
+}
+
 function change(T, body, now, isHost) {
   const actor = typeof body.actor === 'string' && T.people[body.actor] ? body.actor : undefined;
   // The host phone acts as whoever is on it: the payer, or the person who set the tab up for them.
@@ -230,13 +238,13 @@ function change(T, body, now, isHost) {
     case 'join': {
       const { id, created } = addPerson(T, cleanName(body.name), now, 'self');
       log(T, now, 'joined', { person: id, device, returning: created ? undefined : true });
-      return { person: id, changed: true, quiet: !created };
+      return { person: id, changed: true, quiet: !arrive(T, id) && !created };
     }
     case 'pick': {
       needPerson(T, body.p);
       if (!device || T.log.some((e) => e.type === 'joined' && e.person === body.p && e.device === device)) return { changed: false };
       log(T, now, 'joined', { person: body.p, device });
-      return { changed: true, quiet: true };
+      return { changed: true, quiet: !arrive(T, body.p) };
     }
     case 'claims': {
       const ch = body.changes;

@@ -57,6 +57,22 @@ await test('friends cannot do host-only things', async () => {
   assert.equal(wrongKey.status, 403);
 });
 
+await test('all-capitals receipt names read normally, and short forms people know stay', async () => {
+  const { calmName } = await import('../public/split.mjs');
+  for (const [from, to] of [['EGG ROLLS', 'Egg Rolls'], ['MAC AND CHEESE', 'Mac and Cheese'], ['STEAK W/ FRIES', 'Steak w/ Fries'], ['IPA DRFT', 'IPA DRFT'],
+    ['12OZ RIBEYE', '12OZ Ribeye'], ['CRÈME BRÛLÉE', 'Crème Brûlée'], ['Diet Coke', 'Diet Coke'], ['', '']]) assert.equal(calmName(from), to);
+});
+await test('everyone hears the first time someone opens the tab, and only then', async () => {
+  const made = await post({ op: 'create', title: 'Arrivals', hostName: 'Nick', items: [{ name: 'Pho', qty: 1, cents: 1600 }], charge: 1600, people: ['Eduardo'] });
+  const id = made.id, p = Object.keys(made.state.people).find((x) => x !== HOST);
+  const before = await get(id);
+  await post({ t: id, op: 'pick', p, device: 'eduardo1' });
+  const after = await get(id);
+  assert.equal(after.people[p].here, true);
+  assert.ok(after.rev > before.rev, 'other phones pick it up');
+  await post({ t: id, op: 'pick', p, device: 'eduardo2' });
+  assert.equal((await get(id)).rev, after.rev, 'a second phone is not news');
+});
 await test('unknown tabs are a clean 404', async () => {
   assert.equal((await post({ t: 'zzzzzzzzzz', op: 'join', name: 'X' })).status, 404);
   assert.equal((await post({ t: '../etc', op: 'join', name: 'X' })).status, 404);
@@ -191,7 +207,7 @@ await test('tax and tip are split per person and every bill adds up to the cent'
     const was = globalThis.fetch;
     globalThis.fetch = (url) => api(new Request(String(url)));
     try {
-      const res = await tabLink(new Request('https://splitty.test' + path), { next: async () => new Response(page, { headers: { 'content-type': 'text/html; charset=UTF-8', etag: '"plain"' } }) });
+      const res = await tabLink(new Request('https://apiece.test' + path), { next: async () => new Response(page, { headers: { 'content-type': 'text/html; charset=UTF-8', etag: '"plain"' } }) });
       const html = await res.text();
       return { res, html, og: (k) => (html.match(new RegExp(`<meta property="og:${k}" content="([^"]*)">`)) || [])[1] };
     } finally { globalThis.fetch = was; }
@@ -214,8 +230,8 @@ await test('tax and tip are split per person and every bill adds up to the cent'
   await test('the page leaves the server with that card in it, and the pictures exist', async () => {
     const { res, html, og } = await open(`/t/${c.id}`);
     assert.equal(og('title'), 'Wild Tomato: all settled up');
-    assert.equal(og('site_name'), 'Splitty');
-    assert.equal(og('image'), 'https://splitty.test/cards/done.jpg');
+    assert.equal(og('site_name'), 'Apiece');
+    assert.equal(og('image'), 'https://apiece.test/cards/done.jpg');
     assert.equal(html.match(/<title>/g).length, 1);
     assert.equal(html.match(/og:title/g).length, 1);
     assert.match(html, /src="\/app\.mjs"/, 'the rest of the page is untouched');
@@ -227,9 +243,9 @@ await test('tax and tip are split per person and every bill adds up to the cent'
     const { handleCard } = await import('../netlify/functions/card.mjs');
     const { labels, MAX_NAMES } = await import('../netlify/lib/names-card.mjs');
     const shared = (await open(`/t/${c.id}`)).og, nudge = (await open(`/t/${c.id}?pay=1`)).og, own = (await open(`/t/${c.id}?p=${anna}`)).og;
-    assert.match(shared('image'), new RegExp(`^https://splitty.test/card/${c.id}/claim-[a-z0-9]+\\.png$`));
+    assert.match(shared('image'), new RegExp(`^https://apiece.test/card/${c.id}/claim-[a-z0-9]+\\.png$`));
     assert.match(nudge('image'), /\/pay-[a-z0-9]+\.png$/);
-    assert.equal(own('image'), 'https://splitty.test/cards/pay.jpg');
+    assert.equal(own('image'), 'https://apiece.test/cards/pay.jpg');
     assert.match(shared('image:alt'), /Nick, Anna$/);
     const res = await handleCard(new Request(shared('image')), s);
     const png = Buffer.from(await res.arrayBuffer());
@@ -246,7 +262,7 @@ await test('tax and tip are split per person and every bill adds up to the cent'
     assert.deepEqual([labels(tab(15), widths).length, labels(tab(15), widths).at(-1).text], [12, '+4 more']);
     assert.equal(labels({ people: { host: { name: 'Nick' }, a: { name: '小明', t: 1 } } }, widths), null);
     for (const path of ['/card/zzzzzzzzzz/pay-1.png', '/card/nope/pay-1.png']) {
-      const gone = await handleCard(new Request('https://splitty.test' + path), s);
+      const gone = await handleCard(new Request('https://apiece.test' + path), s);
       assert.deepEqual([gone.status, gone.headers.get('location')], [302, '/cards/pay.jpg'], 'falls back to the plain picture');
     }
   });

@@ -8,10 +8,6 @@
 export const HOST = 'host';
 export const SLACK = 1; // cents of rounding we treat as settled
 
-// Person colours: deep and earthy to sit with the cream, each distinct from the next, and none in the
-// coral family, so your claims never look like a button.
-export const PALETTE = ['#0F766E', '#0369A1', '#BE185D', '#4D7C0F', '#6B21A8', '#A16207', '#1D4ED8', '#15803D', '#9D174D', '#0E7490', '#475569', '#854D0E'];
-
 // Everyone on the tab: host first, then in the order they were added.
 export function people(T) {
   return Object.entries(T.people || {}).map(([id, v]) => Object.assign({ id }, v))
@@ -25,6 +21,22 @@ export function tidyName(name, qty) {
   const s = String(name || '').trim();
   const m = s.match(/^(\d+)\s*[x×]?\s+(.+)$/i);
   return m && Number(m[1]) === qty && qty > 1 ? m[2] : s;
+}
+
+// Receipts shout: "EGG ROLLS" reads better as "Egg Rolls". Only all-capitals names change, and short forms
+// people know (IPA, BLT) or that aren't words (DRFT, 12OZ) stay as printed.
+const KEEP = new Set(['IPA', 'BLT', 'BBQ', 'NA', 'GF', 'XL', 'USA', 'NY', 'DIPA', 'IPL', 'OJ', 'AF', 'PBR', 'PB', 'II', 'III']);
+const SMALL = new Set(['and', 'or', 'of', 'the', 'with', 'in', 'on', 'a', 'al', 'de', 'la', 'w', 'n']);
+export function calmName(name) {
+  const s = String(name || '').trim();
+  if (/\p{Ll}/u.test(s) || !/\p{Lu}{2}/u.test(s)) return s;
+  let first = true;
+  return s.replace(/[\p{L}\p{N}’']+/gu, (w) => {
+    const lead = first; first = false;
+    if (KEEP.has(w) || /\d/.test(w) || (w.length > 1 && !/[AEIOUY\u00C0-\u024F]/.test(w) && w !== 'W')) return w;
+    const low = w.toLowerCase();
+    return !lead && SMALL.has(low) ? low : w[0] + low.slice(1);
+  });
 }
 
 // Every item is a row of slots, one per unit on the receipt ("Fish and Chips ×2"
@@ -53,14 +65,14 @@ function slotLabel(it, slots, p, nameOf) {
   const name = tidyName(it.name, it.qty);
   const solo = slots.filter((s) => s.length === 1 && s[0] === p).length;
   const shared = slots.filter((s) => s.length > 1 && s.includes(p));
-  if (!shared.length) return it.qty > 1 ? `${name} ×${solo}` : name;
+  if (!shared.length) return solo > 1 ? `${name} ×${solo}` : name;
   let how;
   if (shared.length === 1 && shared[0].length === 2) how = `split with ${nameOf(shared[0].find((x) => x !== p))}`;
   else {
     const sizes = new Set(shared.map((s) => s.length));
     how = sizes.size === 1 ? `split ${[...sizes][0]} ways` : 'shared';
   }
-  if (solo) return `${name} ×${solo}, plus ${shared.length > 1 ? `${shared.length} ` : 'one '}${how}`;
+  if (solo) return `${name}${solo > 1 ? ` ×${solo}` : ''}, plus ${shared.length > 1 ? `${shared.length} ` : 'one '}${how}`;
   return `${name}${shared.length > 1 ? ` ×${shared.length}` : ''}, ${how}`;
 }
 

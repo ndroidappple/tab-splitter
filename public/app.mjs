@@ -1,28 +1,56 @@
 // The tab page: start a tab (host), assign or claim items, pay, and the host's panel.
 // The host comes first: they enter the receipt, assign what they know, and send the link for the rest.
-import { HOST, SLACK, PALETTE, compute, people as peopleOf, itemsTotal, tidyName, slotsOf, extrasParts } from './split.mjs';
-import { LOGOS } from './logos.mjs';
-import { installMotion, still, dur, ease, anim, collapse, EXIT_EASE, liveY, hold } from './motion.mjs';
+import { HOST, SLACK, compute, people as peopleOf, itemsTotal, tidyName, calmName, slotsOf, extrasParts } from './split.mjs';
+import { installMotion, still, dur, ease, anim, EXIT_EASE, liveY, hold } from './motion.mjs';
+import { patch, swap, roll } from './page.mjs';
 
 const API = '/api/tab';
 const LIVE = 'https://tabsplitterns.netlify.app';
 const $ = (s) => document.querySelector(s);
-const app = $('#app');
+const app = $('#app'), headEl = $('#head'), heroEl = $('#hero'), dockEl = $('#dock'), dockIn = $('#dockIn');
 
 /* ---------- Small helpers ---------- */
 const fmt = (c) => (c < 0 ? '−' : '') + '$' + (Math.abs(Math.round(c)) / 100).toFixed(2);
 const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-const initial = (n) => (Array.from(String(n).trim())[0] || '?').toUpperCase();
-const pc = (p) => PALETTE[((p && p.color) || 0) % PALETTE.length];
-const av = (p, cls = '') => `<span class="av ${cls}" style="--pc:${pc(p)}" aria-hidden="true">${esc(initial(p.name))}</span>`;
 const toCents = (v) => { const n = Number(String(v).replace(/[$,\s]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) : NaN; };
 const dollars = (c) => (c == null || Number.isNaN(c) ? '' : (c / 100).toFixed(2));
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-function setHTML(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
 };
+/* Every screen has the same parts in the same places: a title that says what this is, a line that says what to
+   do, one number, the lines behind it, and one button that says what happens next. The number and the button
+   hold still from screen to screen; see page.mjs for how the rest moves. */
+let shown = null, heroWas = null;
+function page({ id, h, sub = '', hero = null, label = '', html = '', go = '', under = '', cls = '' }) {
+  const turn = shown !== id, first = shown == null;
+  const draw = () => {
+    document.body.className = cls;
+    patch(headEl, `<h1 class="h" data-key="h" data-fade tabindex="-1">${h}</h1><p class="sub" data-key="s" data-fade>${sub}</p>`);
+    heroEl.hidden = hero == null;
+    if (hero != null) {
+      const text = fmt(hero);
+      roll(heroEl.querySelector('.big'), text, heroWas == null || hero > heroWas);
+      const say = `${label.replace(/<[^>]+>/g, '')}: ${text}`;
+      const el = heroEl.firstElementChild; if (el.textContent !== say) el.textContent = say;
+      patch(heroEl.querySelector('.label'), label);
+      heroEl.querySelector('.big').classList.toggle('none', Math.round(hero) === 0);
+    }
+    heroWas = hero;
+    patch(app, html);
+    patch(dockIn, `${go}<div class="under">${under}</div>`); // always there, so the button's place never changes
+    dockEl.hidden = !go && !under;
+    if (turn && !first) window.scrollTo(0, 0);
+  };
+  shown = id;
+  if (first) { draw(); return; }
+  swap(draw, turn);
+  // Say the new screen's name to a screen reader, unless a field took the focus.
+  if (turn && (document.activeElement === document.body || !document.activeElement)) headEl.querySelector('h1').focus({ preventScroll: true });
+}
+const goBtn = (label, act, extra = '') => `<button type="button" class="btn" data-key="go" data-act="${act}" ${extra}><span>${label}</span></button>`;
+function back(label) { $('#brand').hidden = !!label || !!tabId; $('#backBtn').hidden = !label; $('#backBtn span').textContent = label || ''; }
 const readJSON = (k, d) => { try { return JSON.parse(store.get(k) || '') ?? d; } catch (e) { return d; } };
 /* Toast: a pill that rises over the dock. A tap puts it away (unless it offers Undo, so a near miss
    can't commit what Undo would take back); so does a swipe down or to either side, which it follows.
@@ -83,8 +111,8 @@ function swipeAway(el) {
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
 }
-const CHECK = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const CHEV = '<svg class="go" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const TICK = '<svg class="tick" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9.5l4 4L15 5"/></svg>';
+const CHEV = '<svg class="go" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 /* ---------- Ways to get paid back ---------- */
 const WAYS = ['venmo', 'cashapp', 'paypal', 'zelle', 'applecash'];
@@ -104,7 +132,7 @@ const wayName = (how) => (PAY[how] ? PAY[how].name : 'payment');
 function payField(k, v, pre = '', label = PAY[k].field) {
   const w = PAY[k];
   return `<label class="f" for="${pre}${k}">${label}</label>
-    <div class="adorn">${w.pre ? `<span aria-hidden="true">${w.pre}</span>` : ''}<input id="${pre}${k}" class="in" value="${esc(v || '')}" placeholder="${w.ph}" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="80" ${k === 'zelle' ? 'inputmode="email"' : k === 'applecash' ? 'inputmode="tel"' : ''}></div>`;
+    <div class="adorn">${w.pre ? `<span aria-hidden="true"${w.pre.length > 1 ? ' class="wide-pre"' : ''}>${w.pre}</span>` : ''}<input id="${pre}${k}" class="in" value="${esc(v || '')}" placeholder="${w.ph}" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="80" ${k === 'zelle' ? 'inputmode="email"' : k === 'applecash' ? 'inputmode="tel"' : ''}></div>`;
 }
 
 /* ---------- Where we are ---------- */
@@ -131,6 +159,26 @@ function rememberTab() {
   const list = readJSON('tab-recent', []).filter((x) => x && x.id !== tabId);
   list.unshift({ id: tabId, title: T.title || 'Tab', charge: T.charge, host: paidIt(), payer: isHost && !paidIt() ? T.payer.name : undefined, t: T.created || Date.now() });
   store.set('tab-recent', JSON.stringify(list.slice(0, 8)));
+}
+
+// The people on tabs this phone has hosted, newest first, so the next tab with them is one tap. Kept on this
+// phone only. One entry per tab, updated as people join it.
+function rememberCrew() {
+  if (!T || !isHost) return;
+  const names = peopleOf(T).filter((p) => p.id !== me).map((p) => p.name);
+  if (!names.length) return;
+  const list = readJSON('tab-crews', []).filter((x) => x && x.id !== tabId);
+  const at = readJSON('tab-crews', []).findIndex((x) => x && x.id === tabId);
+  list.splice(Math.max(0, at), 0, { id: tabId, names });
+  store.set('tab-crews', JSON.stringify(list.slice(0, 12)));
+}
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function crews() {
+  const seen = new Set();
+  return readJSON('tab-crews', []).filter((x) => x && Array.isArray(x.names) && x.names.length).filter((x) => {
+    const k = x.names.map((n) => n.toLowerCase()).sort().join('|');
+    return seen.has(k) ? false : seen.add(k);
+  });
 }
 
 /* ---------- Talking to the server ---------- */
@@ -160,9 +208,12 @@ const S = {
   step: 'photo', title: '', items: [], charge: '', tax: '', receipt: null, check: null, scan: null, busy: false, photo: null,
   hostName: profile.name || '', venmo: profile.venmo || '', cashapp: profile.cashapp || '', paypal: profile.paypal || '', zelle: profile.zelle || '', applecash: profile.applecash || '',
   private: !!profile.private, people: [], mode: 'items',
+  // The total is worked out from the rest (auto) until someone types what the card was charged. base is the
+  // receipt's own total before a tip, when it has one; tip is a percentage, 'custom' (tipCents), or none.
+  auto: true, base: null, tip: null, tipCents: 0,
   paidBy: 'me', payer: { name: '', venmo: '', cashapp: '', paypal: '', zelle: '', applecash: '' }, // payer is used when someone else paid
 };
-const DRAFT = ['title', 'items', 'charge', 'tax', 'receipt', 'check', 'scan', 'hostName', ...WAYS, 'private', 'people', 'mode', 'paidBy', 'payer'];
+const DRAFT = ['title', 'items', 'charge', 'tax', 'receipt', 'check', 'scan', 'hostName', ...WAYS, 'private', 'people', 'mode', 'paidBy', 'payer', 'auto', 'base', 'tip', 'tipCents'];
 const hasDraft = (d) => d && ((d.items || []).some((it) => it.name || it.price) || (d.people || []).length);
 function saveDraft() { store.set('tab-draft', JSON.stringify(Object.assign({ at: Date.now() }, Object.fromEntries(DRAFT.map((k) => [k, S[k]]))))); }
 const draft = !tabId ? readJSON('tab-draft', null) : null;
@@ -172,36 +223,34 @@ const STEPS = { photo: 0, review: 1, people: 2 };
 function go(step, push = true) {
   S.step = step;
   if (push) history.pushState({ step, depth: ((history.state && history.state.depth) || 0) + 1 }, '');
-  saveDraft(); renderStart(); window.scrollTo(0, 0);
+  saveDraft(); renderStart();
 }
 
 function renderStart() {
-  $('#title').textContent = 'Splitty';
-  $('#subtitle').textContent = '';
   $('#meBtn').hidden = true;
-  $('#newBtn').hidden = true;
-  $('#backBtn').hidden = S.step === 'photo';
-  $('#dock').hidden = true;
+  back(S.step === 'photo' ? '' : 'Back');
   if (S.step === 'review') return renderReview();
   if (S.step === 'people') return renderPeople();
+  if (S.busy) return renderReading();
   const recent = readJSON('tab-recent', []).filter((x) => x && /^[a-z0-9]{10}$/.test(x.id));
   const d = readJSON('tab-draft', null);
-  app.innerHTML = `
-    <section class="hero">
-      <h1>Split the bill<br>in a minute.</h1>
-      <p class="lede">Snap the receipt. Everyone taps what they had and pays you back, tax and tip included.</p>
-    </section>
-    ${hasDraft(d) ? `<div class="card resume"><div><b>Pick up where you left off</b><span class="muted">${esc(d.title || 'Your last receipt')} · ${plural((d.items || []).filter((it) => it.name).length, 'item')}</span></div>
-      <div class="row2"><button type="button" class="btn sm soft" data-act="resume">Continue</button><button type="button" class="btn sm ghost" data-act="discard">Discard</button></div></div>` : ''}
-    <div class="stack">
-      <label class="btn wide big" for="photo">${S.busy ? `<span class="spin"></span> ${S.warming ? 'Waking up the receipt reader…' : 'Reading the receipt…'}` : 'Take a photo of the receipt'}</label>
-      <input id="photo" type="file" accept="image/*" class="sr" ${S.busy ? 'disabled' : ''}>
-      ${S.warming ? '<p class="note" style="text-align:center;margin:0">This can take up to a minute when Splitty hasn’t been used in a while.</p>' : ''}
-      <button type="button" class="btn ghost wide" data-act="type" ${S.busy && !S.warming ? 'disabled' : ''}>Type the items instead</button>
-    </div>
-    <p id="scanStatus" class="sr" role="status" aria-live="polite">${S.busy ? 'Reading the receipt' : ''}</p>
-    ${recent.length ? `<h2 class="group">Your tabs</h2><div class="rows">${recent.map((x) => `<a class="list-row" href="/t/${x.id}"><span class="grow"><b>${esc(x.title)}</b><small class="muted">${new Date(x.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${fmt(x.charge || 0)}${x.host ? ' · you paid' : x.payer ? ` · ${esc(x.payer)} paid` : ''}</small></span>${CHEV}</a>`).join('')}</div>` : ''}`;
-  $('#photo').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) scanPhoto(f); });
+  const has = hasDraft(d);
+  page({
+    id: 'photo', h: 'Split the bill', sub: 'Take a photo of the receipt. Everyone picks what they had and pays you back.',
+    html: `${has ? `<h2 data-key="h-draft">Not finished</h2><ul class="rows" data-key="draft"><li class="line"><span class="nm">${esc(d.title || 'Your last receipt')}</span><button type="button" class="text" data-act="discard">Discard</button><button type="button" class="text strong" data-act="resume">Continue</button></li></ul>` : ''}
+      ${recent.length ? `<h2 data-key="h-recent">Your tabs</h2><ul class="rows">${recent.map((x) => `<li data-key="r${x.id}"><a class="line" href="/t/${x.id}"><span class="nm">${esc(x.title)}<small>${new Date(x.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${x.host ? ', you paid' : x.payer ? `, ${esc(x.payer)} paid` : ''}</small></span><span class="n">${fmt(x.charge || 0)}</span>${CHEV}</a></li>`).join('')}</ul>` : ''}`,
+    go: '<input id="photo" type="file" accept="image/*" class="sr" aria-label="Photo of the receipt"><label class="btn" data-key="go" for="photo"><span>Take a photo</span></label>',
+    under: '<button type="button" class="text" data-act="type">Type it in instead</button>',
+  });
+}
+
+// While it's read: your own photo with a light passing over it, so the wait is spent looking at the thing being read.
+function renderReading() {
+  page({
+    id: 'reading', h: 'Reading the receipt', sub: S.warming ? 'It’s been a while, so this can take up to a minute.' : 'This takes a few seconds.',
+    html: `<div class="reading" data-key="reading">${S.preview ? `<img src="${S.preview}" alt="">` : ''}<i aria-hidden="true"></i></div>`,
+    under: S.warming ? '<button type="button" class="text" data-act="type">Type it in instead</button>' : '',
+  });
 }
 
 async function shrink(file) {
@@ -219,6 +268,8 @@ async function shrink(file) {
 let scanRun = 0; // bumped when someone gives up on a scan, so a late answer doesn't replace what they typed
 async function scanPhoto(file) {
   const run = ++scanRun;
+  if (S.preview) URL.revokeObjectURL(S.preview);
+  S.preview = URL.createObjectURL ? URL.createObjectURL(file) : null;
   S.busy = true; S.warming = false; renderStart();
   try {
     const image = await shrink(file);
@@ -240,9 +291,13 @@ async function scanPhoto(file) {
     if (!r.ok) throw new Error(d.error || 'Couldn’t read that receipt. Try again, or type the items.');
     const rc = d.receipt || {};
     S.receipt = rc; S.check = d.check; S.scan = d.model;
-    S.title = rc.merchant || '';
-    S.items = (rc.items || []).map((it) => ({ name: tidyName(it.name || '', it.quantity || 1), qty: it.quantity || 1, price: dollars(Math.round((it.price || 0) * 100)) }));
+    S.title = calmName(rc.merchant || '');
+    S.items = (rc.items || []).map((it) => ({ name: calmName(tidyName(it.name || '', it.quantity || 1)), qty: it.quantity || 1, price: dollars(Math.round((it.price || 0) * 100)) }));
     S.charge = dollars(d.charge);
+    // A tip already on the receipt, or a card charge above its total, means the total is final. Otherwise the
+    // photo was taken before the tip, which is the usual case in the US, so the tip buttons add to that total.
+    const final = rc.tip > 0 || rc.gratuity > 0 || (rc.card_charge != null && rc.total != null && rc.card_charge > rc.total);
+    S.auto = !final && d.charge != null; S.base = S.auto ? d.charge : null; S.tip = null; S.tipCents = 0;
     S.tax = rc.tax != null ? dollars(Math.round(rc.tax * 100)) : '';
     S.photo = 'data:image/jpeg;base64,' + image; // kept in memory so the lines can be checked against it
     S.busy = false;
@@ -264,105 +319,124 @@ function reviewNumbers() {
   const fees = rc && Array.isArray(rc.fees) ? rc.fees.reduce((s, f) => s + Math.round((f.amount || 0) * 100), 0) : 0;
   return { sum, printed, inSub, sub: sum + inSub, charge: toCents(S.charge), tax, fees };
 }
-// The subtotal (items plus any fee printed with them, like a restaurant surcharge) and whether it matches the
-// receipt live in the dock, so they stay in view while lines are fixed. The note under the card charge uses the
-// same subtotal, so the two numbers on screen always add up to the charge.
-function reviewDock() {
-  const n = reviewNumbers(), sum = n.sub;
-  const matched = n.printed && Math.abs(n.printed - n.inSub - n.sum) < 1;
-  const note = matched ? '<small class="ok-text">✓ Matches the receipt</small>'
-    : n.printed ? `<small class="warn-text money">Receipt says ${fmt(n.printed)}</small>` : '<small>Before tax and tip</small>';
-  showDock(`<div class="dock-sum" aria-live="polite"><span>Subtotal</span><strong class="money">${fmt(sum)}</strong>${note}</div>
-    <button type="button" class="btn" data-act="toPeople">Next</button>`, 'review', sum);
+const TIPS = [18, 20, 22];
+const tipOf = (n) => (S.tip === 'custom' ? S.tipCents : S.tip ? Math.round(n.sub * S.tip / 100) : 0);
+// Keeps the total in step with the items, the tax and the tip, until someone types their own.
+function syncCharge() {
+  if (!S.auto) return;
+  const n = reviewNumbers(), before = S.base ?? (n.sum + (n.tax || 0) + n.fees);
+  S.charge = before > 0 ? dollars(before + tipOf(n)) : '';
 }
-function reviewStatus() {
+function matchNote() {
   const n = reviewNumbers();
-  const parts = [];
-  if (Number.isFinite(n.charge) && n.charge > 0) {
-    if (n.charge < n.sub) parts.push(`<p class="banner warn">The card charge is less than the subtotal. Check it.</p>`);
-    else if (n.tax != null && !(n.tax >= 0 && n.tax + n.fees <= n.charge - n.sum)) parts.push('<p class="banner warn">The tax doesn’t fit between the subtotal and the card charge. Check it.</p>');
-    else { // fees printed with the items are already in the subtotal
-      const split = extrasParts({ charge: n.charge, tax: n.tax, fees: n.fees, items: [{ cents: n.sum }] })
-        .map(([label, c]) => [label.toLowerCase(), label === 'Fees' || n.tax == null ? c - n.inSub : c]).filter(([, c]) => c > 0 || n.tax == null);
-      parts.push(`<p class="note money">${fmt(n.sub)} subtotal${split.map(([label, c]) => ` + ${fmt(c)} ${label}`).join('')}</p>`);
-    }
-  }
-  return parts.join('');
+  if (!n.printed) return '';
+  return Math.abs(n.printed - n.inSub - n.sum) < 1 ? 'The items match the receipt.'
+    : `<span class="strong">These add up to ${fmt(n.sub)}, but the receipt says ${fmt(n.printed)}.</span>`;
 }
+function reviewWarn(n) {
+  if (!(n.charge > 0)) return '';
+  if (n.charge < n.sub) return 'The total is less than the items. Check it.';
+  if (n.tax != null && !(n.tax >= 0 && n.tax + n.fees <= n.charge - n.sum)) return 'The tax doesn’t fit between the items and the total. Check it.';
+  return '';
+}
+/* Checking the receipt. Redrawn on every keystroke: patch() leaves the field being typed in alone. */
 function renderReview() {
-  const rc = S.receipt || {};
+  syncCharge();
+  const rc = S.receipt || {}, n = reviewNumbers(), has = n.charge > 0;
+  const rest = has && n.charge >= n.sub ? extrasParts({ charge: n.charge, tax: n.tax, fees: n.fees, items: [{ cents: n.sum }] })
+    .map(([label, c]) => [label, label === 'Fees' || n.tax == null ? c - n.inSub : c]).filter(([, c]) => c > 0) : []; // fees printed with the items are already in the subtotal
+  const tip = n.tax != null && has ? n.charge - n.sum - n.tax - n.fees : null;
+  const canTip = !(!S.auto && S.base == null && S.receipt) && n.sub > 0; // otherwise the receipt already has the tip
   const notes = [];
-  if (rc.gratuity) notes.push(`This receipt already includes a ${fmt(Math.round(rc.gratuity * 100))} gratuity, so no extra tip is needed.`);
+  if (rc.gratuity) notes.push(`The receipt already includes a ${fmt(Math.round(rc.gratuity * 100))} gratuity.`);
   if (rc.tip && rc.tip_included_in_total === false) notes.push(`Includes the ${fmt(Math.round(rc.tip * 100))} tip written below the total.`);
-  if (rc.card_charge == null && rc.total != null && !rc.tip) notes.push('If you added a tip when you paid, include it.');
-  app.innerHTML = `
-    <h1>${S.receipt ? 'Check the receipt' : 'Add the items'}</h1>
-    ${S.photo ? `<button type="button" class="photo-btn" data-act="photo"><img src="${S.photo}" alt=""><span><b>See the receipt</b><small class="muted">Tap to compare</small></span>${CHEV}</button>` : ''}
-    <div class="card totals">
-      <label class="f" for="charge" style="margin-top:0">Total charged to the card, with tip</label>
-      <div class="adorn big"><span aria-hidden="true">$</span><input id="charge" class="in money" inputmode="decimal" value="${esc(S.charge)}" placeholder="0.00" autocomplete="off"></div>
-      ${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}
-      ${S.tax || S.askTax ? `<label class="f" for="tax">Tax on the receipt</label>
-      <div class="adorn"><span aria-hidden="true">$</span><input id="tax" class="in money" inputmode="decimal" value="${esc(S.tax)}" placeholder="0.00" autocomplete="off"></div>` : ''}
-      <div id="reviewStatus" role="status" aria-live="polite">${reviewStatus()}</div>
-      ${S.tax || S.askTax ? '' : '<p class="note ask">Want tax and tip shown separately? <button type="button" class="link" data-act="addtax">Add the tax</button></p>'}
-    </div>
-    <label class="f" for="tTitle">Name this tab</label>
-    <input id="tTitle" class="in" value="${esc(S.title)}" placeholder="Friday dinner" maxlength="60" autocomplete="off">
-    <h2>Items</h2>
-    <div class="items-edit" id="itemsEdit">${S.items.map(itemRow).join('')}</div>
-    <button type="button" class="btn ghost wide add-line" data-act="addline">+ Add a line</button>
-    <div class="sh-foot"><button type="button" class="link" data-act="restart">Start over</button></div>`;
-  reviewDock();
+  const soft = (label, c, key) => `<li class="line soft" data-key="${key}"><span class="nm">${label}</span><span class="n">${fmt(c)}</span></li>`;
+  const field = (id, label, value, cls = '') => `<li class="line ${cls}" data-key="f-${id}"><label class="nm" for="${id}">${label}</label><span class="adorn"><span aria-hidden="true">$</span><input id="${id}" class="in n" inputmode="decimal" value="${esc(value)}" placeholder="0.00" autocomplete="off"></span></li>`;
+  const chip = (v, label) => `<button type="button" data-act="tip" data-v="${v}" aria-pressed="${String(S.tip) === String(v)}">${label}</button>`;
+  const warn = reviewWarn(n);
+  page({
+    id: 'review', h: S.receipt ? 'Check the receipt' : 'Type in the receipt', sub: S.receipt ? 'Tap any line that’s wrong to fix it.' : 'Add each line, then the tip.',
+    hero: has ? n.charge : n.sub, label: !has ? 'Total so far' : tip > 0 ? `Total to split, with ${fmt(tip)} tip` : 'Total to split',
+    html: `<ul class="rows" id="itemsEdit">${S.items.map(itemRow).join('')}</ul>
+      <div class="between"><p id="matchNote" class="note" role="status">${matchNote()}</p><button type="button" class="text strong" data-act="addline">Add a line</button></div>
+      <ul class="rows" id="reviewStatus">
+        ${soft('Subtotal', n.sub, 'sub-line')}
+        ${rest.filter(([label]) => label !== 'Tax' && label !== 'Tip').map(([label, c]) => soft(label, c, 'x-' + label)).join('')}
+        ${S.tax || S.askTax ? field('tax', 'Tax', S.tax) : ''}
+        ${canTip ? `<li class="line" data-key="tip-line" id="tipLine"><span class="nm" id="tipQ">Tip</span><span class="tips" role="group" aria-labelledby="tipQ"><i data-own aria-hidden="true"></i>${TIPS.map((p) => chip(p, p + '%')).join('')}${chip('custom', 'Other')}</span></li>${S.tip === 'custom' ? field('tipAmt', 'Tip amount', S.tipCents ? dollars(S.tipCents) : '') : ''}` : tip > 0 ? soft('Tip', tip, 'tip-line') : ''}
+        ${field('charge', 'Total on the card', S.charge, 'strong')}
+        <li class="line" data-key="f-name"><label class="nm" for="tTitle">Name this tab</label><input id="tTitle" class="in" value="${esc(S.title)}" placeholder="Friday dinner" maxlength="60" autocomplete="off"></li>
+      </ul>
+      <div id="reviewWarn" role="status">${warn ? `<p class="note strong">${warn}</p>` : ''}</div>
+      ${notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
+      <div class="links">${S.photo ? '<button type="button" class="text" data-act="photo">See the photo</button>' : ''}${S.tax || S.askTax ? '' : '<button type="button" class="text" data-act="addtax">Show tax separately</button>'}<button type="button" class="text" data-act="restart">Start over</button></div>`,
+    go: goBtn('Next: add people', 'toPeople'),
+    under: canTip && !S.tip && !(tip > 0) && has && S.auto ? '<button type="button" class="text" data-act="totip">No tip yet. <b>Add one</b></button>' : '',
+  });
+  const el = $('#charge');
+  if (el !== document.activeElement && el.value !== S.charge) el.value = S.charge;
+  underline();
 }
-const itemRow = (it, k) => `<div class="ie" data-k="${k}">
-  <input class="in ie-name" data-f="name" aria-label="Item ${k + 1} name" value="${esc(it.name)}" placeholder="Item ${k + 1}" maxlength="60" autocomplete="off">
-  <button type="button" class="x" data-act="delline" data-k="${k}" aria-label="Remove item ${k + 1}">×</button>
-  <div class="ie-sub">
-    <label class="adorn sm"><span>Qty</span><input class="in" data-f="qty" aria-label="Item ${k + 1} quantity" inputmode="numeric" value="${esc(it.qty)}"></label>
-    <label class="adorn sm price"><span>$</span><input class="in money" data-f="price" aria-label="Item ${k + 1} line total in dollars" inputmode="decimal" value="${esc(it.price)}" placeholder="Line total"></label>
-  </div></div>`;
+// The line under the chosen tip slides to it.
+function underline() {
+  const i = app.querySelector('.tips i'), b = app.querySelector('.tips [aria-pressed="true"]');
+  if (!i) return;
+  i.style.opacity = b ? 1 : 0;
+  if (b) i.style.transform = `translateX(${b.offsetLeft + (b.offsetWidth - 24) / 2}px)`;
+}
+// A line reads as a line until it's tapped: scanned lines are nearly always right, so they don't start as a form.
+const isRead = (it) => !!S.receipt && !it.open && it.name.trim() && it.price;
+const uid = (it) => (it.u ||= Math.random().toString(36).slice(2, 9)); // follows a line when others are removed
+const itemRow = (it, k) => (isRead(it) ? `<li data-key="l${uid(it)}"><button type="button" class="line" data-act="editline" data-k="${k}" aria-label="Edit ${esc(it.name)}, ${fmt(toCents(it.price))}">
+    <span class="nm">${esc(it.name)}${it.qty > 1 ? ` <span class="x">×${esc(it.qty)}</span>` : ''}</span><span class="n">${fmt(toCents(it.price))}</span></button></li>`
+  : `<li class="ie" data-key="e${uid(it)}" data-k="${k}">
+  <input class="in" data-f="name" aria-label="Item ${k + 1} name" value="${esc(it.name)}" placeholder="Item ${k + 1}" maxlength="60" autocomplete="off">
+  <button type="button" class="text" data-act="delline" data-k="${k}" aria-label="Remove item ${k + 1}">Remove</button>
+  <label class="adorn qty"><span>Qty</span><input class="in" data-f="qty" aria-label="Item ${k + 1} quantity" inputmode="numeric" value="${esc(it.qty)}"></label>
+  <label class="adorn"><span aria-hidden="true">$</span><input class="in n" data-f="price" aria-label="Item ${k + 1} line total in dollars" inputmode="decimal" value="${esc(it.price)}" placeholder="Line total"></label></li>`);
 
+/* Names are optional (anyone with the link can add themselves), and the people you split with before are one
+   tap away. Who gets paid is a form the first time and a line after that; the two rare cases, someone else
+   paid and an even split, are asked about quietly at the end. */
 function renderPeople() {
   const other = S.paidBy === 'other';
+  const taken = (n) => S.people.some((x) => sameName(x, n)) || (S.hostName && sameName(S.hostName, n)) || (other && S.payer.name && sameName(S.payer.name, n));
+  const groups = crews().filter((c) => c.names.length > 1 && c.names.some((n) => !taken(n))).slice(0, 3);
+  const known = [...new Map(crews().flatMap((c) => c.names).map((n) => [n.toLowerCase(), n])).values()].filter((n) => !taken(n)).slice(0, 8);
   const extra = WAYS.slice(1).some((k) => (other ? S.payer[k] : S[k]));
-  const ways = other
-    ? `${payField('venmo', S.payer.venmo, 'p_', 'Their Venmo username')}
-      <details class="more-ways" ${extra ? 'open' : ''}><summary>Cash App, PayPal, Zelle or Apple Cash</summary>${WAYS.slice(1).map((k) => payField(k, S.payer[k], 'p_', `Their ${PAY[k].field}`)).join('')}</details>`
-    : `${payField('venmo', S.venmo)}
-      <details class="more-ways" ${extra ? 'open' : ''}><summary>Cash App, PayPal, Zelle or Apple Cash</summary>${WAYS.slice(1).map((k) => payField(k, S[k])).join('')}</details>`;
-  const you = `<label class="f" for="hostName" style="margin-top:0">Your name</label><input id="hostName" class="in" value="${esc(S.hostName)}" maxlength="24" autocomplete="given-name" placeholder="Your name">`;
-  app.innerHTML = `
-    <h1>Who was there?</h1>
-    <h2>Who paid?</h2>
-    <div class="choices two" role="radiogroup">
-      <label class="choice"><input type="radio" name="paidBy" value="me" ${other ? '' : 'checked'}><span><b>Me</b></span></label>
-      <label class="choice"><input type="radio" name="paidBy" value="other" ${other ? 'checked' : ''}><span><b>Someone else</b></span></label>
-    </div>
-    ${other ? `<div class="card" style="margin-top:14px">
-      <label class="f" for="payerName" style="margin-top:0">Who paid</label><input id="payerName" class="in" value="${esc(S.payer.name)}" maxlength="24" autocomplete="off" autocapitalize="words" placeholder="Their name">
-      ${ways}
-    </div>
-    <div class="card">${you}</div>` : `<div class="card" style="margin-top:14px">${you}
-      ${ways}
-    </div>`}
-    <label class="f" for="addName">Everyone else</label>
-    <form id="addForm" class="row2" autocomplete="off"><input id="addName" class="in" placeholder="Name (or several, with commas)" maxlength="200" enterkeyhint="done" autocapitalize="words"><button class="btn soft" type="submit" style="flex:0 0 auto">Add</button></form>
-    <div class="chips" id="chips">${S.people.map((n, k) => `<span class="chip">${av({ name: n, color: k + 1 })}${esc(n)}<button type="button" data-act="delname" data-k="${k}" aria-label="Remove ${esc(n)}">×</button></span>`).join('')}</div>
-    <h2>How to split</h2>
-    <div class="choices two" role="radiogroup">
-      <label class="choice"><input type="radio" name="mode" value="items" ${S.mode === 'items' ? 'checked' : ''}><span><b>By what each had</b></span></label>
-      <label class="choice"><input type="radio" name="mode" value="even" ${S.mode === 'even' ? 'checked' : ''}><span><b>Evenly</b></span></label>
-    </div>
-`;
-  showDock('<button type="button" class="btn wide" data-act="create">Create the tab</button>', 'people');
-  $('#addForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const names = $('#addName').value.split(/[,\n]/).map((n) => n.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean);
-    if (!names.length) return;
-    for (const n of names) if (!S.people.some((x) => x.toLowerCase() === n.toLowerCase())) S.people.push(n);
-    saveDraft(); renderPeople(); $('#addName').focus();
+  const pre = other ? 'p_' : '', from = other ? S.payer : S;
+  const ways = `${payField('venmo', from.venmo, pre, other ? 'Their Venmo username' : undefined)}
+      <details class="more-ways" ${extra ? 'open' : ''}><summary class="text">Add Cash App, PayPal, Zelle or Apple Cash</summary>${WAYS.slice(1).map((k) => payField(k, from[k], pre, other ? `Their ${PAY[k].field}` : undefined)).join('')}</details>`;
+  const you = `<label class="f" for="hostName">Your name</label><input id="hostName" class="in" value="${esc(S.hostName)}" maxlength="24" autocomplete="given-name" placeholder="First name">`;
+  const mine = WAYS.filter((k) => S[k]);
+  const set = !S.editMe && profile.name && S.hostName.trim() && mine.length;
+  const payee = other ? `<label class="f" for="payerName">Who paid</label><input id="payerName" class="in" value="${esc(S.payer.name)}" maxlength="24" autocomplete="off" autocapitalize="words" placeholder="Their name">${ways}${you}`
+    : set ? `<ul class="rows"><li class="line"><span class="nm">${esc(S.hostName)}<small>${esc(mine.map((k) => PAY[k].name).join(', '))}</small></span><button type="button" class="text" data-act="editme">Change</button></li></ul>`
+      : `${you}${ways}`;
+  page({
+    id: 'people', h: 'Who was there?', sub: 'Add who you can. Anyone you miss can add themselves.',
+    html: `<form id="addForm" class="addrow" autocomplete="off"><label class="sr" for="addName">Add people</label><input id="addName" class="in" placeholder="Name, or several with commas" maxlength="200" enterkeyhint="done" autocapitalize="words"><button class="text strong" type="submit">Add</button></form>
+      <ul class="rows" id="chips">${S.people.map((n, k) => `<li class="line" data-key="n-${esc(n.toLowerCase())}"><span class="nm">${esc(n)}</span><button type="button" class="text" data-act="delname" data-k="${k}" aria-label="Remove ${esc(n)}">Remove</button></li>`).join('')}</ul>
+      ${groups.length || known.length ? `<h2 data-key="h-known">From last time</h2><ul class="rows">
+        ${groups.map((c) => `<li data-key="c-${esc(c.id)}"><button type="button" class="line" data-act="addcrew" data-id="${esc(c.id)}"><span class="nm">${esc(c.names.slice(0, 3).join(', '))}${c.names.length > 3 ? ` and ${c.names.length - 3} more` : ''}</span><span class="act">Add all</span></button></li>`).join('')}
+        ${known.map((n) => `<li data-key="n-${esc(n.toLowerCase())}"><button type="button" class="line" data-act="addknown" data-n="${esc(n)}"><span class="nm">${esc(n)}</span><span class="act">Add</span></button></li>`).join('')}</ul>` : ''}
+      <h2 data-key="h-payee">${other ? 'Who gets paid back' : 'How you get paid back'}</h2>
+      <div data-key="payee-${other}">${payee}</div>
+      <div class="asks" data-key="asks"><p class="note">${other ? 'You paid after all? <button type="button" class="text strong" data-act="paidby" data-v="me">Switch back</button>' : 'Someone else paid? <button type="button" class="text strong" data-act="paidby" data-v="other">Set it up for them</button>'}</p>
+      <p class="note">${S.mode === 'even' ? 'Splitting evenly between everyone. <button type="button" class="text strong" data-act="mode" data-v="items">Split by item</button>' : 'Everyone shared everything? <button type="button" class="text strong" data-act="mode" data-v="even">Split it evenly</button>'}</p></div>`,
+    go: goBtn('Create the tab', 'create'), under: '<p class="text">Next, you get a code to show the table</p>',
   });
+}
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'addForm') return;
+  e.preventDefault();
+  const names = $('#addName').value.split(/[,\n]/).map((n) => n.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean);
+  if (names.length) { $('#addName').value = ''; addNames(names); $('#addName').focus(); }
+});
+document.addEventListener('change', (e) => { if (e.target.id === 'photo' && e.target.files && e.target.files[0]) scanPhoto(e.target.files[0]); });
+function addNames(names) {
+  for (const n of names) if (!S.people.some((x) => sameName(x, n)) && !(S.hostName && sameName(S.hostName, n))) S.people.push(n);
+  saveDraft(); renderPeople();
 }
 
 // The field already shows @ or $, so a typed one is dropped.
@@ -374,23 +448,15 @@ document.addEventListener('input', dropPrefix, true);
 app.addEventListener('input', (e) => {
   if (tabId) return;
   const row = e.target.closest('.ie');
-  if (row) { S.items[Number(row.dataset.k)][e.target.dataset.f] = e.target.value; setHTML($('#reviewStatus'), reviewStatus()); reviewDock(); saveDraft(); return; }
-  if (e.target.id === 'charge') { S.charge = e.target.value; setHTML($('#reviewStatus'), reviewStatus()); }
-  if (e.target.id === 'tax') { S.tax = e.target.value; setHTML($('#reviewStatus'), reviewStatus()); }
+  if (row) { S.items[Number(row.dataset.k)][e.target.dataset.f] = e.target.value; renderReview(); saveDraft(); return; }
+  if (e.target.id === 'charge') { S.charge = e.target.value; S.auto = !S.charge.trim(); S.tip = null; renderReview(); } // cleared: work it out again
+  if (e.target.id === 'tax') { S.tax = e.target.value; renderReview(); }
+  if (e.target.id === 'tipAmt') { const c = toCents(e.target.value); S.tipCents = c > 0 ? c : 0; S.auto = true; renderReview(); }
   if (e.target.id === 'tTitle') S.title = e.target.value;
   if (e.target.id === 'hostName') S.hostName = e.target.value;
   if (WAYS.includes(e.target.id)) S[e.target.id] = e.target.value;
   if (e.target.id === 'payerName') S.payer.name = e.target.value;
   if (e.target.id.startsWith('p_') && WAYS.includes(e.target.id.slice(2))) S.payer[e.target.id.slice(2)] = e.target.value;
-  if (e.target.name === 'mode') S.mode = e.target.value;
-  if (e.target.id === 'private') S.private = e.target.checked;
-  saveDraft();
-});
-app.addEventListener('change', (e) => {
-  if (tabId) return;
-  if (e.target.name === 'paidBy') { if (S.paidBy !== e.target.value) { S.paidBy = e.target.value; saveDraft(); renderPeople(); } return; }
-  if (e.target.name === 'mode') S.mode = e.target.value;
-  if (e.target.id === 'private') S.private = e.target.checked;
   saveDraft();
 });
 
@@ -418,7 +484,7 @@ async function createTab() {
   const other = S.paidBy === 'other';
   if (other && !S.payer.name.trim()) { toast('Enter who paid'); $('#payerName').focus(); return; }
   if (!S.hostName.trim()) { toast('Enter your name'); $('#hostName').focus(); return; }
-  if (other && S.payer.name.trim().toLowerCase() === S.hostName.trim().toLowerCase()) { toast('If you paid, pick “I did”'); return; }
+  if (other && S.payer.name.trim().toLowerCase() === S.hostName.trim().toLowerCase()) { toast('You’re both the payer and yourself. If you paid, tap “Switch back”.'); return; }
   const btn = document.querySelector('[data-act="create"]'); btn.disabled = true;
   try {
     const title = S.title.trim() || `Tab · ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
@@ -432,7 +498,7 @@ async function createTab() {
     store.set('tab-host:' + tabId, hostKey); store.set('tab-me:' + tabId, me);
     history.pushState(null, '', '/t/' + tabId);
     T = d.state; view = 'people';
-    rememberTab();
+    rememberTab(); rememberCrew();
     renderAll(); poll();
   } catch (e) { toast(e.message); btn.disabled = false; }
 }
@@ -441,24 +507,36 @@ function startClick(e) {
   if (tabId) return;
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
-  if (a === 'type') { scanRun++; S.busy = false; S.warming = false; S.receipt = null; S.scan = null; if (!S.items.length) S.items = [{ name: '', qty: 1, price: '' }, { name: '', qty: 1, price: '' }]; go('review'); app.querySelector('.ie input').focus(); }
+  if (a === 'type') { scanRun++; S.busy = false; S.warming = false; S.receipt = null; S.scan = null; S.base = null; if (!S.items.length) S.items = [{ name: '', qty: 1, price: '' }, { name: '', qty: 1, price: '' }]; go('review'); app.querySelector('.ie input').focus(); }
   if (a === 'resume') { Object.assign(S, readJSON('tab-draft', {})); go('review'); }
   if (a === 'discard') { const was = store.get('tab-draft'); store.set('tab-draft', null); renderStart(); toast('Draft discarded', { undo: () => { store.set('tab-draft', was); renderStart(); } }); }
   if (a === 'photo') openSheet({ type: 'photo' });
-  if (a === 'addline') { S.items.push({ name: '', qty: 1, price: '' }); saveDraft(); renderStart(); const ins = app.querySelectorAll('.ie'); ins[ins.length - 1].querySelector('input').focus(); }
+  if (a === 'addline') { S.items.push({ name: '', qty: 1, price: '', open: true }); saveDraft(); renderReview(); const ins = app.querySelectorAll('.ie'); ins[ins.length - 1].querySelector('input').focus(); }
+  if (a === 'editline') { const k = Number(b.dataset.k); S.items[k].open = true; renderReview(); const el = app.querySelector(`.ie[data-k="${k}"] [data-f="price"]`); if (el) { el.focus(); el.select(); } }
+  if (a === 'tip') {
+    const v = b.dataset.v === 'custom' ? 'custom' : Number(b.dataset.v);
+    S.tip = S.tip === v ? null : v; S.auto = true; saveDraft(); renderReview();
+    if (S.tip === 'custom') $('#tipAmt').focus();
+    saveDraft();
+  }
+  if (a === 'totip') { const t = $('#tipLine'); if (t.scrollIntoView) t.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' }); }
+  if (a === 'addknown') addNames([b.dataset.n]);
+  if (a === 'addcrew') { const c = crews().find((x) => x.id === b.dataset.id); if (c) addNames(c.names); }
+  if (a === 'editme') { S.editMe = true; renderPeople(); $('#hostName').focus(); }
+  if (a === 'paidby') { S.paidBy = b.dataset.v; saveDraft(); renderPeople(); if (S.paidBy === 'other') $('#payerName').focus(); }
+  if (a === 'mode') { S.mode = b.dataset.v; saveDraft(); renderPeople(); }
   if (a === 'delline') { S.items.splice(Number(b.dataset.k), 1); saveDraft(); renderStart(); }
-  if (a === 'toPeople') { try { validItems(); } catch (err) { toast(err.message); return; } const c = toCents(S.charge); if (!Number.isInteger(c) || c <= 0) { toast('Enter what the card was charged'); $('#charge').focus(); return; } go('people'); }
+  if (a === 'toPeople') { try { validItems(); } catch (err) { toast(err.message); return; } const c = toCents(S.charge); if (!Number.isInteger(c) || c <= 0) { toast('Enter what the card was charged'); $('#charge').focus(); return; } S.items.forEach((it) => { it.open = false; }); go('people'); }
   if (a === 'addtax') { S.askTax = true; renderReview(); $('#tax').focus(); }
   if (a === 'restart') {
     const was = JSON.stringify(S);
-    Object.assign(S, { items: [], charge: '', tax: '', askTax: false, receipt: null, check: null, scan: null, title: '', photo: null });
+    Object.assign(S, { items: [], charge: '', tax: '', askTax: false, receipt: null, check: null, scan: null, title: '', photo: null, auto: true, base: null, tip: null, tipCents: 0 });
     store.set('tab-draft', null); go('photo');
     toast('Started over', { undo: () => { Object.assign(S, JSON.parse(was)); go('review'); } });
   }
   if (a === 'delname') { S.people.splice(Number(b.dataset.k), 1); saveDraft(); renderPeople(); }
   if (a === 'create') createTab();
 }
-app.addEventListener('click', startClick);
 
 /* ======================================================================
    A tab
@@ -469,18 +547,14 @@ let editFor = null; // whose items the item controls change, when not your own
 let editReturn = null; // where Done goes once editing someone else's items
 const pend = new Map(); // even split: "item|person" -> 1 (in) or 0 (out), not yet saved
 let pendOps = []; // itemized: slot changes not yet saved, in order
-const openPeople = new Set();
 const openCards = new Set(); // person cards the viewer has expanded
+let showLeft = false; // the folded list of unclaimed items has been opened
 let landed = false; // whether this person has been shown where they start: their bill, or the items if they have none
 let fixing = false; // came to the items from the bill, so Back returns to it
 let sheet = null;
 let lastActivity = Date.now();
 let payReturn = null; // { amt, how } while someone is off paying
 const leaving = new Set(); // people the host removed, hidden while Undo is offered; sent when it goes
-let arrangement = null; // which items sat in "Needs someone" when the list was opened; rows stay put until you come back
-let shownView = null; // the view on screen, so the switch's pill can slide from it
-let popAfter = null; // the control just tapped, which pops once the page redraws
-
 /* Undo for a payment: marking paid undoes with "unpaid"; undoing a payment puts the same amount back.
    Offered only when that gets the person back exactly as they were. */
 const undoPaid = (p) => (T.people[p] && T.people[p].paid == null ? () => act({ op: 'unpaid', p }, 'Payment undone') : undefined);
@@ -489,11 +563,9 @@ function undoUnpaid(p) {
   if (!was || !was.paid || was.waived || (was.ok && !isHost)) return undefined;
   return () => act({ op: 'paid', p, amount: was.paid, how: 'other' }, 'Payment put back');
 }
-async function removePerson(p) {
+function removePerson(p) {
   const name = nameOf(p);
-  const card = app.querySelector(`details.pc[data-p="${p}"]`);
-  await collapse(card && card.closest('.person-card'));
-  leaving.add(p); openPeople.delete(p); openCards.delete(p);
+  leaving.add(p); openCards.delete(p);
   if (editFor === p) editFor = null;
   renderAll();
   const send = () => { if (leaving.delete(p)) act({ op: 'remove', p }); };
@@ -532,10 +604,20 @@ function accept(st) {
   if (T && st.rev < T.rev) return;
   st.items = (st.items || []).map((it) => Object.assign({}, it, { name: tidyName(it.name, it.qty) }));
   st.payer = st.payer || {};
+  const was = T;
   T = st;
+  if (isHost) greet(was);
   if (me && !T.people[me]) { me = null; store.set('tab-me:' + tabId, null); toast('You’re no longer on this tab. Pick your name again.'); }
   if (editFor && !T.people[editFor]) editFor = null;
   renderAll();
+}
+
+// The host hears each person arrive the first time they open the tab, and the group is saved for next time.
+function greet(was) {
+  rememberCrew();
+  if (!was) return;
+  const came = peopleOf(T).filter((p) => p.here && p.id !== me && p.id !== HOST && !(was.people[p.id] && was.people[p.id].here)).map((p) => p.name);
+  if (came.length) toast(came.length > 2 ? `${came.slice(0, -1).join(', ')} and ${came.at(-1)} are in` : `${came.join(' and ')} ${came.length > 1 ? 'are' : 'is'} in`);
 }
 
 let flushT = null, flushing = false;
@@ -588,389 +670,264 @@ async function poll(full) {
         // A tab started on a preview: bring it over once, using the host key.
         try { const m = await post({ op: 'import', t: tabId, key: hostKey }); isHost = true; me = m.state.organizer || HOST; store.set('tab-me:' + tabId, me); view = 'people'; accept(m.state); toast('Your tab is on the live site now. Share the new link.'); return; } catch (e) { /* not importable */ }
       }
-      renderMissing(d.error); return;
+      renderMissing(); return;
     }
     if (!r.ok) throw new Error(String(r.status));
     online(true);
     if (!d.same) accept(d);
   } catch (e) {
     online(false);
-    if (!T) app.innerHTML = '<p class="muted" role="status">Can’t load the tab. Check your connection; it will keep trying.</p>';
+    if (!T) page({ id: 'offline', h: 'Can’t load the tab', sub: 'Check your connection. It will keep trying.' });
   } finally { polling = false; schedulePoll(); }
 }
-function renderMissing(msg) {
-  app.innerHTML = `<h1>Tab not found</h1><p class="lede">${esc(msg || 'Check the link.')}</p><a class="btn" href="/">Start a new tab</a>`;
-  $('#dock').hidden = true;
-  $('#backBtn').hidden = false;
+function renderMissing() {
+  back('');
+  page({ id: 'missing', h: 'Tab not found', sub: 'This link doesn’t match a tab. Check it with whoever sent it.', go: '<a class="btn" data-key="go" href="/"><span>Start a new tab</span></a>' });
 }
 
-/* ---------- Rendering a tab ---------- */
+/* ---------- Rendering a tab ----------
+   Every screen answers three questions in the same three places: what is this (the title), what do I do
+   (the line under it), and what happens next (the button, which says so). */
+const when = () => new Date(T.created || Date.now()).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+const unnamed = () => /^Tab( ·|$)/.test(T.title || 'Tab');
+const forWhat = () => (unnamed() ? `the bill on ${when()}` : esc(T.title));
+const list = (names) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+const named = (ps) => [...ps].sort((a, b) => (b === me) - (a === me)).map(shortName); // you first
+const few = (names) => (names.length > 3 ? `${names.length} people` : list(names));
+
 function renderAll() {
   if (!tabId) return renderStart();
   if (!T) return;
   if (!me && linkPerson && T.people[linkPerson]) setMe(linkPerson, true);
   const C = compute_();
-  $('#title').textContent = document.title = T.title || 'Tab';
-  $('#subtitle').textContent = `${fmt(T.charge)} · paid by ${T.payer.name}${T.closed ? ' · closed' : ''}`;
+  document.title = T.title || 'Tab';
   const mp = me && T.people[me];
-  // Checks and highlights take the colour of whoever the taps are for.
-  const target = mp ? T.people[who()] : null;
-  document.documentElement.style.setProperty('--me', target ? pc(target) : PALETTE[0]);
-  $('#newBtn').hidden = false;
-  $('#backBtn').hidden = false; // the home-screen app has no address bar, so the way back is on the page
   const btn = $('#meBtn');
   btn.hidden = !mp;
-  if (mp) setHTML(btn, `${av(mp)}<span class="nm">${esc(mp.name)}${isHost ? ' · host' : ''}</span>`);
-  // Picking a name and reading your bill get the whole screen: no header, no dock.
+  if (mp) { btn.textContent = `You’re ${mp.name}`; }
   if (mp && !landed) { landed = true; if (!isHost) view = hasBill(C.byId[me]) ? 'bill' : 'items'; }
   if (mp && view === 'bill' && !hasBill(C.byId[me])) view = isHost ? 'people' : 'items';
   if (view === 'people' && !showAll()) view = 'items';
-  document.body.classList.toggle('focus', !isHost && (!mp || view === 'bill'));
-  if (!mp) { renderJoin(C); $('#dock').hidden = true; if (sheet) closeSheet(); return; }
-  if (view === 'bill') {
-    setHTML(app, billHtml(C)); shownView = view; $('#dock').hidden = true;
-    if (sheet) renderSheet(C);
-    return;
-  }
-  let html = '';
-  if (T.closed) html += canPay(C.byId[me]) ? `<p class="banner">This tab is closed to changes. You can still pay ${esc(T.payer.name)}.</p>` : `<p class="banner ok">This tab is closed. Thanks, everyone.</p>`;
-  if (showAll()) {
-    html += `<div class="seg" role="group" aria-label="View"><span class="seg-pill" style="--i:${view === 'people' ? 0 : 1}" aria-hidden="true"></span>
-      <button type="button" data-act="view" data-v="people" aria-pressed="${view === 'people'}">${isHost ? 'Overview' : 'People'}</button>
-      <button type="button" data-act="view" data-v="items" aria-pressed="${view === 'items'}">Items</button></div>`;
-  }
-  html += view === 'people' ? peoplePanel(C) : itemsList(C);
-  setHTML(app, html);
-  slidePill();
-  renderDock(C);
+  if (!mp) { back(''); page(joinPage(C)); if (sheet) closeSheet(); return; }
+  if (view !== 'bill') showLines = false;
+  back(view === 'people' && isHost ? 'Your tabs' : view === 'bill' ? (isHost ? 'Back' : '') : isHost || (T && editFor) ? 'Back' : fixing && hasBill(C.byId[me]) ? 'Your bill' : readJSON('tab-recent', []).length > 1 ? 'Your tabs' : '');
+  page(view === 'bill' ? billPage(C) : view === 'people' ? (isHost ? hostPage(C) : tabPage(C)) : itemsPage(C));
   if (sheet) renderSheet(C);
-  if (popAfter) { anim(app.querySelector(popAfter), [{ transform: 'scale(.82)' }, { transform: 'scale(1)' }], 'pop'); popAfter = null; }
-}
-// The switch's pill slides from where it was; the page under it changes at once.
-function slidePill() {
-  const pill = app.querySelector('.seg-pill');
-  if (pill && shownView && shownView !== view) {
-    const at = (v) => `translateX(calc(${v === 'people' ? 0 : 1} * (100% + 3px)))`;
-    anim(pill, [{ transform: at(shownView) }, { transform: at(view) }], 'slide');
-  }
-  shownView = view;
 }
 
-function renderJoin(C) {
-  const list = people().filter((p) => p.id !== HOST || isHost);
-  setHTML(app, `
-    <h1>Who are you?</h1>
-    <p class="lede">${esc(T.payer.name)} paid${/^Tab( ·|$)/.test(T.title || 'Tab') ? ` ${fmt(T.charge)}` : ` for ${esc(T.title)}`}. Tap your name.</p>
-    <div class="names">${list.map((p) => {
+function joinPage(C) {
+  const names = people().filter((p) => p.id !== HOST || isHost);
+  return {
+    id: 'join', h: 'Who are you?', sub: `${esc(T.payer.name)} paid for ${forWhat()}. ${names.length ? 'Tap your name.' : 'Add your name to start.'}`,
+    html: `<ul class="rows names">${names.map((p) => {
       const r = C.byId[p.id];
-      const tag = p.paid != null && r.owed <= SLACK ? '<small class="pill ok">Paid</small>' : '';
-      return `<button type="button" class="name-btn" data-act="pick" data-p="${p.id}">${av(p, 'lg')}<span><b>${esc(p.name)}</b>${tag}</span></button>`;
-    }).join('')}</div>
-    ${T.closed ? '' : `<form id="joinForm" class="row2" autocomplete="off"><label class="sr" for="joinName">Your name</label>
-      <input id="joinName" class="in" placeholder="Not listed? Type your name" maxlength="24" enterkeyhint="go" autocapitalize="words">
-      <button class="btn" type="submit" style="flex:0 0 auto">Join</button></form>`}`);
+      return `<li data-key="p-${p.id}"><button type="button" class="line name-btn" data-act="pick" data-p="${p.id}"><span class="nm">${esc(p.name)}</span>${p.paid != null && r.owed <= SLACK ? '<span class="who">Paid</span>' : ''}${CHEV}</button></li>`;
+    }).join('')}</ul>
+      ${T.closed ? '' : `<form id="joinForm" autocomplete="off"><label class="f" for="joinName">${names.length ? 'Not listed?' : 'Your name'}</label><div class="addrow">
+      <input id="joinName" class="in" placeholder="Type your name" maxlength="24" enterkeyhint="go" autocapitalize="words">
+      <button class="text strong" type="submit">Join</button></div></form>`}`,
+  };
 }
 
-// Whose items the item controls change: the host can switch to editing someone else's.
+// Whose items the item controls change: the host can switch to picking for someone else.
 const who = () => (editFor && T.people[editFor] ? editFor : me);
 const shortName = (p) => (p === me ? 'You' : p === HOST ? T.payer.name : nameOf(p));
 
-// "Nick ×4, Anna" or "Ryan, Haven & Christina" or "Everyone but Ben"
-function holders(it, inf) {
-  if (!inf.ent.length) return '';
-  if (T.mode === 'even') {
-    const all = people().length;
-    if (inf.ent.length >= all) return 'Everyone';
-    const outs = people().filter((p) => !inf.ent.some(([id]) => id === p.id)).map((p) => shortName(p.id));
-    return outs.length <= 2 ? `Everyone but ${outs.join(' and ')}` : inf.ent.map(([id]) => shortName(id)).join(', ');
-  }
-  const groups = new Map();
-  for (const sl of inf.slots) if (sl.length) { const k = sl.join('+'); groups.set(k, (groups.get(k) || 0) + 1); }
-  return [...groups].map(([k, n]) => {
-    const names = k.split('+').map(shortName);
-    const who_ = names.length > 1 ? `${names.slice(0, -1).join(', ')} & ${names.at(-1)}` : names[0];
-    return n > 1 ? `${who_} ×${n}` : who_;
-  }).join(', ');
+/* Picking. The list keeps the receipt's order and nothing moves while you tap: yours gains a tick and
+   weight, and everyone else's steps back. */
+function itemsPage(C) {
+  const even = T.mode === 'even', t = who(), r = C.byId[t], mine = t === me, payer = esc(T.payer.name);
+  const strip = isHost && !T.closed ? `<div class="tabs" role="group" aria-label="Whose items" data-key="tabs">${people().map((p) => `<button type="button" data-act="assignto" data-p="${p.id}" aria-pressed="${p.id === t}">${p.id === me ? 'You' : esc(p.name)}</button>`).join('')}</div>` : '';
+  const sub = T.closed ? 'This tab is closed, so items can’t change.'
+    : even ? `It’s split evenly. Tap anything ${mine ? 'you' : 'they'} didn’t have.`
+      : !mine ? 'Tap to add or take off.' : isHost ? 'Tap your own, then tap a name to pick for them.' : `${paidIt() ? 'You' : payer} paid. Tap everything you had.`;
+  const owes = t !== HOST && r.p.paid != null;
+  const own = !isHost && !editFor;
+  const next = own ? (r.total ? goBtn(canPay(r) ? 'Review and pay' : 'See your bill', 'mine') : '') : goBtn('Done', 'editdone');
+  const see = own && showAll() ? '<div class="links"><button type="button" class="text" data-act="view" data-v="people">See what everyone had</button></div>' : '';
+  return {
+    id: 'items', h: `What did ${mine ? 'you' : esc(nameOf(t))} have?`, sub,
+    hero: owes && r.owed > SLACK ? r.owed : r.total, label: `${mine ? 'Your' : `${esc(nameOf(t))}’s`} ${owes && r.owed > SLACK ? 'part, still to pay' : 'total, with tax and tip'}`,
+    html: `${strip}<ul class="rows">${T.items.map((it) => itemRows(it, C, t)).join('')}</ul>${see}`,
+    go: next, under: own && !r.total ? '<p class="text">Nothing picked yet</p>' : '',
+  };
 }
 
-// The host taps items for one person at a time; this strip picks who.
-function assignStrip(C) {
-  const t = who();
-  const list = people();
-  return `<div class="assign"><p class="assign-label">${t === me ? 'Tapping for <b>you</b>. Tap a name to do theirs.' : `Editing <b>${esc(nameOf(t))}</b>’s items. Tap what they had.`}</p>
-    <div class="assign-people" role="group" aria-label="Whose items">${list.map((p) => {
-      const r = C.byId[p.id];
-      return `<button type="button" class="who-chip" data-act="assignto" data-p="${p.id}" aria-pressed="${p.id === t}" style="--pc:${pc(p)}">${av(p)}<span><b>${p.id === me ? 'You' : esc(p.name)}</b><small class="money">${fmt(r ? r.total : 0)}</small></span></button>`;
-    }).join('')}</div></div>`;
+// "with Ben and Nick", "Ben", "Everyone but Ben"
+function sharedWith(ps, t) {
+  const rest = ps.filter((p) => p !== t).map(shortName);
+  return ps.includes(t) ? (rest.length ? `with ${rest.length > 2 ? `${rest.length} others` : list(rest)}` : '') : rest.length > 2 ? `${rest[0]} and ${rest.length - 1} others` : list(rest);
 }
-
-function itemsList(C) {
-  const even = T.mode === 'even';
-  const target = who();
-  let html = '';
-  if (isHost && !T.closed) html += assignStrip(C);
-  else if (editFor && T.people[editFor]) {
-    html += `<div class="banner edit" role="status"><span>Editing <b>${esc(nameOf(editFor))}</b>’s items. Tap to add or remove.</span>
-      <button type="button" class="btn sm soft" data-act="editdone">Done</button></div>`;
-  } else if (!T.closed) {
-    if (even) html += `<p class="note intro">Untick anything you didn’t have.</p>`; // itemized: the bar below already says "Tap what you had"
+function itemRows(it, C, t) {
+  const inf = C.info[it.id], even = T.mode === 'even', name = esc(it.name), forName = t === me ? '' : ` for ${esc(nameOf(t))}`;
+  const by = !editFor && T.by && T.by[it.id] && T.by[it.id][t];
+  const added = by && by !== t ? `${even ? 'changed' : 'added'} by ${shortName(by) === 'You' ? 'you' : esc(shortName(by))}` : '';
+  // One line on the page. `slot` lines are one of several on the receipt; the rest are a single item.
+  const line = (key, { on, taken, label, n = 1, note, cents, act, aria, split }) => `<li class="item${on ? ' mine' : taken ? ' theirs' : ''}" data-key="${key}">
+    <button type="button" class="pick" ${act} aria-pressed="${on}" aria-label="${aria}" ${T.closed ? 'disabled' : ''}>${TICK}<span class="nm">${label}${n > 1 ? ` <span class="x">×${n}</span>` : ''}${added && on ? `<small>${added[0].toUpperCase() + added.slice(1)}</small>` : ''}</span></button>
+    ${split && !T.closed ? `<button type="button" class="who" data-act="item" data-i="${it.id}" ${split}>${note || 'Split'}</button>` : note ? `<span class="who">${note}</span>` : ''}
+    <span class="n">${fmt(cents)}</span></li>`;
+  if (even || it.qty < 2) {
+    const on = count(it, t) > 0, ps = inf.ent.map(([id]) => id), all = even && ps.length >= people().length;
+    const outs = even && !all ? people().filter((p) => !ps.includes(p.id)).map((p) => shortName(p.id)) : [];
+    const note = even ? (all ? '' : outs.length < 3 && ps.length ? `not ${list(outs.map((x) => (x === 'You' ? 'you' : esc(x))))}` : ps.length ? `${ps.length} people` : 'nobody') : esc(sharedWith(ps, t));
+    return line(`i${it.id}`, { on, taken: ps.length > 0, label: name, note, cents: on ? inf.out[t] : it.cents, act: `data-act="toggle" data-i="${it.id}"`, aria: name + forName, split: on && !even ? `aria-label="Who shared ${name}"` : '' });
   }
-  // Rows sort into the two groups when you arrive, then stay where they are while you tap.
-  const key = `${target}|${T.items.map((it) => it.id).join()}`;
-  if (!arrangement || arrangement.key !== key) arrangement = { key, needs: new Set(T.items.filter((it) => !C.info[it.id].done).map((it) => it.id)) };
-  const needs = T.items.filter((it) => arrangement.needs.has(it.id));
-  const taken = T.items.filter((it) => !arrangement.needs.has(it.id));
-  if (needs.length) {
-    const left = needs.filter((it) => !C.info[it.id].done).length;
-    html += `<h2 class="group">${even ? 'Nobody had these' : 'Needs someone'} <span class="count${left ? ' pend' : ' ok'}">${left || '✓'}</span></h2>
-      <div class="rows">${needs.map((it) => itemRowHtml(it, C, target)).join('')}</div>`;
-  }
-  if (taken.length) {
-    html += `<h2 class="group">${even ? 'Shared' : 'Claimed'} <span class="count ok">${taken.length}</span></h2>
-      <div class="rows">${taken.map((it) => itemRowHtml(it, C, target)).join('')}</div>`;
-  }
-  return html;
-}
-
-function itemRowHtml(it, C, target) {
-  const inf = C.info[it.id], even = T.mode === 'even';
-  const mine = count(it, target) > 0;
-  const forName = target === me ? '' : ` for ${nameOf(target)}`;
-  const price = !even && it.qty > 1 ? `${fmt(it.cents / it.qty)} each` : fmt(it.cents);
-  const meta = [`<span class="money">${price}</span>`];
-  const h = holders(it, inf);
-  meta.push(h ? `<span class="who">${esc(h)}</span>` : `<span class="st">${even ? 'Nobody' : 'No one yet'}</span>`);
-  if (!even && it.qty > 1 && inf.left > 0 && inf.ent.length) meta.push(`<span class="st pend">${inf.left} of ${it.qty} left</span>`);
-  const share = inf.out[target];
-  if (mine && share != null && Math.round(share) !== it.cents) meta.push(`<b class="money">${target === me ? 'Yours' : esc(nameOf(target)) + '’s'} ${fmt(share)}</b>`);
-  const addedBy = T.by && T.by[it.id] && T.by[it.id][target];
-  if (!editFor && addedBy && addedBy !== target && (mine || even)) meta.push(`<span class="tag">${even ? 'Changed' : 'Added'} by ${esc(shortName(addedBy))}</span>`);
-  const name = esc(it.name);
-  if (!even && it.qty > 1) {
-    return `<div class="row slotted${mine ? ' mine' : ''}"><div class="row-top">
-      <button type="button" class="r-main" data-act="item" data-i="${it.id}" aria-label="${name}: who had each one">
-        <span class="r-name">${name} <span class="muted">×${it.qty}</span></span><span class="r-meta">${meta.join('')}</span></button>
-      ${T.closed ? '' : `<button type="button" class="mini" data-act="item" data-i="${it.id}" aria-label="Who had each ${name}">Edit</button>`}</div>
-      ${slotsHtml(it, inf, target)}</div>`;
-  }
-  const ctl = T.closed ? ''
-    : `<button type="button" class="mini" data-act="item" data-i="${it.id}" aria-label="Who shared ${name}">Split</button>
-       <button type="button" class="tick" data-act="toggle" data-i="${it.id}" aria-pressed="${mine}" aria-label="${name}${forName}">${CHECK}</button>`;
-  return `<div class="row${mine ? ' mine' : ''}">
-    <button type="button" class="r-main" data-act="item" data-i="${it.id}" aria-label="${name}: who had it">
-      <span class="r-name">${name}</span><span class="r-meta">${meta.join('')}</span></button>
-    ${ctl}</div>`;
-}
-
-// One slot per unit on the receipt. A slot shows who had it: one initial, or
-// two for a shared one ("H C"), or "+" when it's open.
-function slotFace(ps) {
-  if (!ps.length) return { face: '+', style: '' };
-  const cols = ps.map((p) => pc(T.people[p]));
-  const style = cols.length === 1 ? `--pc:${cols[0]}` : `--pc:${cols[0]};background:linear-gradient(135deg,${cols[0]} 50%,${cols[1]} 50%)`;
-  const face = ps.length === 1 ? initial(T.people[ps[0]].name) : ps.length === 2 ? ps.map((p) => initial(T.people[p].name)).join('') : `${initial(T.people[ps[0]].name)}+${ps.length - 1}`;
-  return { face: esc(face), style };
-}
-function slotsHtml(it, inf, target) {
-  const name = esc(it.name);
-  const slots = inf.slots.map((ps, k) => {
-    const n = `${name} ${k + 1} of ${it.qty}`;
-    const names = ps.map(shortName);
-    const label = !ps.length ? `${n}: open, tap to take it${target === me ? '' : ` for ${esc(nameOf(target))}`}`
-      : ps.includes(target) ? `${n}: ${esc(names.join(' and '))}. Tap to ${target === me ? 'give yours back' : `take ${esc(nameOf(target))} off`}`
-        : `${n}: ${esc(names.join(' and '))}. Tap if ${target === me ? 'you' : esc(nameOf(target))} shared it`;
-    const cls = !ps.length ? 'slot open' : ps.includes(target) ? 'slot mine' : 'slot taken';
-    const { face, style } = slotFace(ps);
-    return `<button type="button" class="${cls}${ps.length > 1 ? ' shared' : ''}" ${style ? `style="${style}"` : ''} data-act="slot" data-i="${it.id}" data-k="${k}" data-owner="${ps.join('+')}" aria-label="${label}" ${T.closed ? 'disabled' : ''}>${face}</button>`;
+  // Several on the receipt: a line for yours, one for what's left, and one for each other person or group.
+  const unit = it.cents / it.qty, groups = new Map();
+  inf.slots.forEach((ps, k) => { const g = ps.join('+'); if (!groups.has(g)) groups.set(g, { ps, ks: [] }); groups.get(g).ks.push(k); });
+  const rank = ({ ps }) => (ps.includes(t) ? 0 : ps.length ? 2 : 1);
+  const rows = [...groups.values()].sort((a, b) => rank(a) - rank(b));
+  const open = groups.has('');
+  return rows.map(({ ps, ks }) => {
+    const on = ps.includes(t), n = ks.length, k = on ? ks[n - 1] : ks[0], g = ps.join('+');
+    const key = !g || (g === t && !open && n === 1) ? 'open' : g; // the last one left ticks where it is
+    const aria = !g ? `Take one ${name}${forName}, ${n} left` : on ? `${name}${n > 1 ? `, ${n}` : ''}: tap to give one back${forName}` : `${name}, ${esc(sharedWith(ps, t))}: tap if ${t === me ? 'you' : esc(nameOf(t))} shared it`;
+    return line(`s${it.id}-${key}`, {
+      on, taken: !!g, label: name, n: g ? n : 1, note: g ? esc(sharedWith(ps, t)) : `${n} left`, cents: !g ? unit : on ? unit * n / ps.length : unit * n,
+      act: `data-act="slot" data-i="${it.id}" data-k="${k}" data-owner="${g}"`, aria, split: on ? `aria-label="Who shared ${name}"` : '',
+    });
   }).join('');
-  return `<div class="slots" role="group" aria-label="${name}, one per drink or plate">${slots}</div>`;
 }
 
-// [card style, words] for a person's status.
+// Where someone stands, in a few words: [class, words].
 function statusOf(r) {
   const p = r.p;
-  if (p.id === HOST) return ['', 'Paid the bill'];
-  if (p.waived && r.settled) return ['done', p.paid ? `Paid ${fmt(p.paid)}, rest let go` : 'Let go'];
-  if (p.paid != null && r.owed <= SLACK) return p.ok ? ['done', 'Paid ✓'] : ['check', isHost ? `Says they paid ${fmt(p.paid)}` : `Paid ${fmt(p.paid)}`];
-  if (p.paid != null) return ['due', `Paid ${fmt(p.paid)}, owes ${fmt(r.owed)} more`];
-  if (!r.total) return ['', 'No items yet'];
-  return ['due', `Owes ${fmt(r.owed)}`];
+  if (p.id === HOST) return ['', r.lines.length || T.closed || T.pool ? 'paid the bill' : 'paid, not picked yet'];
+  if (p.waived && r.settled) return ['mine', p.paid ? `paid ${fmt(p.paid)}, rest let go` : 'let go'];
+  if (p.paid != null && r.owed <= SLACK) return ['mine', 'paid'];
+  if (p.paid != null) return ['', `still owes ${fmt(r.owed)}`];
+  if (!r.total) return ['theirs', p.here ? 'picking now' : 'not here yet'];
+  return ['', p.id === me ? 'owe' : 'owes'];
 }
 
-// Where the bill stands: the payer's own share, what's back, what's owed, and what nobody has claimed.
-function peoplePanel(C) {
-  const others = C.res.filter((r) => r.p.id !== HOST && !leaving.has(r.p.id));
-  let html = '';
+/* The host's screen. What it says and what its button does follow the tab: show the code, wait, deal with
+   what nobody picked, collect, close. */
+function hostPage(C) {
+  const others = C.res.filter((r) => r.p.id !== HOST && !leaving.has(r.p.id)), payer = esc(T.payer.name);
+  const waiting = others.filter((r) => !r.lines.length && r.p.paid == null);
+  const owing = others.filter((r) => !r.settled && r.owed > SLACK);
+  const owed = owing.reduce((s, r) => s + r.owed, 0), loose = Math.max(0, C.pool), n = T.pool ? 0 : C.openItems.length; // with a pool set, what's left is dealt with
+  const idle = !C.byId[HOST].lines.length; // whoever paid hasn't picked their own yet
+  const fresh = !T.closed && !T.pool && (T.mode === 'even' ? !others.some((r) => r.p.paid != null) : !T.items.some((it) => C.info[it.id].ent.length));
+  const you = (p) => (p.id === me ? 'You' : esc(p.name));
+  // What's owed so far, never what nobody has picked: some of that will turn out to be the payer's own.
+  const at = { id: T.closed ? 'host-closed' : 'host', hero: owed || loose, label: owed > SLACK ? `${payerYou('Owed to you', `Owed to ${payer}`)}${loose > SLACK ? ` so far. ${fmt(loose)} isn’t picked yet` : ''}` : loose > SLACK ? 'Not picked yet' : 'Left to collect' };
+  if (T.closed) Object.assign(at, { h: 'This tab is closed', sub: owing.length ? `${few(owing.map((r) => you(r.p)))} can still pay.` : 'Everything’s settled.', go: '<a class="btn" data-key="go" href="/"><span>Start a new tab</span></a>', under: '<button type="button" class="text" data-act="reopen">Reopen this one</button>' });
+  else if (fresh) Object.assign(at, { h: 'Show this to the table', sub: T.mode === 'even' ? 'They scan it, tap their name and see their share.' : 'They scan it, tap their name and pick what they had.', hero: null, go: goBtn('Send the link instead', 'share'), under: T.mode === 'even' ? '' : '<button type="button" class="text" data-act="view" data-v="items">Pick for everyone yourself</button>' });
+  else if (n && !waiting.length && idle) Object.assign(at, { h: paidIt() ? 'Your turn to pick' : `What did ${payer} have?`, sub: paidIt() ? 'Everyone else has picked. Now tap what you had.' : `Everyone else has picked. Now pick for ${payer}.`, go: goBtn(paidIt() ? 'Pick what you had' : `Pick for ${payer}`, 'editfor', `data-p="${HOST}"`), under: `<button type="button" class="text" data-act="pool" data-v="spread">${paidIt() ? 'I had nothing. Split what’s left' : 'Split what’s left'}</button>` });
+  else if (n && waiting.length) Object.assign(at, { h: `Waiting on ${few(waiting.map((r) => (r.p.id === me ? 'you' : esc(r.p.name))))}`, sub: waiting.length === 1 && waiting[0].p.id === me ? 'You haven’t picked yet.' : 'They haven’t picked yet.', go: goBtn('Send the link', 'share'), under: `${idle ? `<button type="button" class="text strong" data-act="editfor" data-p="${HOST}">${paidIt() ? 'Pick what you had' : `Pick for ${payer}`}</button>` : ''}<button type="button" class="text" data-act="qr">Show the code</button>` });
+  else if (loose > SLACK) Object.assign(at, { h: n ? `${plural(n, 'item')} nobody picked` : 'Some of it isn’t covered', sub: n > 1 ? 'Say who had them, split them, or cover them.' : n ? 'Say who had it, split it, or cover it.' : 'Split it, or cover it.', go: goBtn(n > 1 ? 'Split them between everyone' : 'Split it between everyone', 'pool', 'data-v="spread"'), under: `<button type="button" class="text" data-act="pool" data-v="cover">${payerYou('I’ll cover it', `${payer} covers it`)}</button>` });
+  else if (owing.length) {
+    const one = owing.length === 1 && owing[0].p, verb = owing.length === 1 && one.id !== me ? 'owes' : 'owe';
+    Object.assign(at, { h: `${few(owing.map((r) => you(r.p)))} ${verb} ${payerYou('you')}`, sub: one && one.id === me ? 'Pay your part to finish.' : 'Everything’s picked. All that’s left is paying.', go: one ? (one.id === me ? goBtn(payLabel(), 'mine') : goBtn(`Remind ${esc(one.name)}`, 'remind', `data-p="${one.id}"`)) : goBtn('Remind everyone', 'remindall') });
+  } else Object.assign(at, { h: 'Everyone’s square', sub: `Nothing left to collect.${T.pool === 'cover' ? ` ${payerYou('You', payer)} covered what nobody picked.` : ''}`, go: goBtn('Close the tab', 'close') });
 
-  if (isHost && !T.closed && !WAYS.some((k) => T.payer[k])) {
-    html += `<div class="card open-card"><div class="card-h"><h3>Friends can’t pay ${payerYou('you')} from here yet</h3></div>
-      <p class="note">Add ${payerYou('your', `${esc(T.payer.name)}’s`)} Venmo, Cash App, PayPal, Zelle or Apple Cash and they’ll get a pay button with the amount filled in.</p>
-      <div class="acts"><button type="button" class="btn sm soft" data-act="settings">Add a way to pay</button></div></div>`;
-  }
-  if (C.openItems.length || Math.abs(C.pool) > SLACK) {
-    const n = C.openItems.length;
-    html += `<div class="card open-card"><div class="card-h"><h3>${n ? `${plural(n, 'item')} not claimed yet` : 'Not covered yet'}</h3><b class="money">${fmt(C.pool)}</b></div>
-`;
-    if (n) {
-      html += `<ul class="lines">${C.openItems.map((it) => {
-        const inf = C.info[it.id];
-        const what = T.mode !== 'even' && it.qty > 1 ? `${inf.left} × ${it.name}` : it.name;
-        return `<li><span>${esc(what)}</span>${isHost ? `<button type="button" class="btn sm ghost" data-act="assign" data-i="${it.id}">Who had it?</button>` : `<button type="button" class="btn sm ghost" data-act="item" data-i="${it.id}">I had it</button>`}</li>`;
-      }).join('')}</ul>`;
-    }
-    if (!T.closed && isHost && n < T.items.length) { // offered once someone has claimed something
-      html += `<div class="acts"><button type="button" class="btn sm ghost" data-act="pool" data-v="spread">Split across everyone who hasn’t paid</button>
-        <button type="button" class="btn sm ghost" data-act="pool" data-v="cover">${payerYou('I’ll cover it', `${esc(T.payer.name)} covers it`)}</button></div>`;
-    }
-    html += '</div>';
-  } else if (T.pool) {
-    html += `<p class="banner ok">${T.pool === 'spread' ? 'Anything unclaimed is split across everyone who hasn’t paid.' : `${payerYou('You’re', esc(T.payer.name) + ' is')} covering anything unclaimed.`}${isHost ? ' <button type="button" class="link" data-act="pool" data-v="none">Undo</button>' : ''}</p>`;
-  }
-
-  html += `<h2 class="group">People <span class="count">${others.length + 1}</span></h2>
-    <div class="stack">${[C.byId[HOST], ...others].map((r) => personCard(r)).join('')}</div>
-    ${T.closed || !isHost ? '' : `<form id="addPerson" class="row2" style="margin-top:12px" autocomplete="off"><label class="sr" for="addPersonName">Add someone</label>
-      <input id="addPersonName" class="in" placeholder="Add someone" maxlength="24" autocapitalize="words"><button class="btn soft" type="submit" style="flex:0 0 auto">Add</button></form>`}`;
-
-  if (!isHost) return html;
-  const allDone = C.allPaid || (others.every((r) => r.settled || !r.total) && Math.abs(C.pool) <= SLACK);
-  const owing = others.filter((r) => !r.settled && r.owed > SLACK).length;
-  const row = (a, label, sub = '') => `<button type="button" class="list-row" data-act="${a}"><span class="grow"><b>${label}</b>${sub ? `<small class="muted">${sub}</small>` : ''}</span>${CHEV}</button>`;
-  html += `<h2 class="group">Tab</h2><div class="rows">
-    ${owing && !T.closed ? row('remindall', 'Nudge the group', `${plural(owing, 'person owes', 'people owe')} ${payerYou('you')}`) : ''}
-    ${row('settings', 'Tab settings')}
-    ${row('newtab', 'Start a new tab')}
-    ${/^deploy-preview-/.test(location.hostname) ? `<a class="list-row" href="${LIVE}/t/${tabId}#h=${encodeURIComponent(hostKey)}"><span class="grow"><b>Open on the live site</b></span>${CHEV}</a>` : ''}
-    ${T.closed ? row('reopen', 'Reopen the tab') : row('close', 'Close the tab', allDone ? 'Everyone’s square' : '')}</div>`;
-  return html;
+  const row = (a, label) => `<li><button type="button" class="line" data-act="${a}"><span class="nm">${label}</span>${CHEV}</button></li>`;
+  const noWay = !T.closed && !WAYS.some((k) => T.payer[k]);
+  at.html = `${fresh ? qrHtml() : ''}
+    ${noWay ? `<div class="notice" data-key="noway"><p>Friends can’t pay ${payerYou('you')} from here until you add Venmo or another app.</p><button type="button" class="text strong" data-act="settings">Add one</button></div>` : ''}
+    ${n && !fresh && !T.closed ? leftHtml(C, n, loose, waiting.length > 0) : ''}
+    ${T.pool === 'spread' ? '<p class="note" data-key="pool">What nobody picked is split between everyone who hasn’t paid. <button type="button" class="text strong" data-act="pool" data-v="none">Undo</button></p>' : ''}
+    <h2 data-key="h-people">People</h2>
+    <ul class="rows">${[...others, C.byId[HOST]].map((r) => personRow(r)).join('')}</ul>
+    ${T.closed ? '' : `<form id="addPerson" class="addrow" autocomplete="off" data-key="addp"><label class="sr" for="addPersonName">Add someone</label>
+      <input id="addPersonName" class="in" placeholder="Add someone" maxlength="24" autocapitalize="words"><button class="text strong" type="submit">Add</button></form>`}
+    <h2 data-key="h-tab">This tab</h2><ul class="rows" data-key="tab-acts">
+      ${T.closed ? '' : row('qr', 'Show the code')}
+      ${`<li><button type="button" class="line" data-act="view" data-v="items"><span class="nm">${T.closed ? 'See the items' : 'Pick or change items'}</span>${CHEV}</button></li>`}
+      ${owing.length && !T.closed ? row('remindall', 'Remind everyone who owes') : ''}
+      ${row('settings', 'Name, payment and privacy')}
+      ${/^deploy-preview-/.test(location.hostname) ? `<li><a class="line" href="${LIVE}/t/${tabId}#h=${encodeURIComponent(hostKey)}"><span class="nm">Open on the live site</span>${CHEV}</a></li>` : ''}
+      ${T.closed ? '' : row('close', 'Close the tab')}</ul>`;
+  return at;
+}
+// What nobody has picked. While people are still picking it's folded: news, not a to-do list.
+function leftHtml(C, n, loose, fold) {
+  const items = `<ul class="rows">${C.openItems.map((it) => `<li class="line" data-key="o${it.id}"><span class="nm">${esc(it.name)}${T.mode !== 'even' && C.info[it.id].left > 1 ? ` <span class="x">×${C.info[it.id].left}</span>` : ''}</span><button type="button" class="text strong" data-act="assign" data-i="${it.id}">Who had it?</button></li>`).join('')}</ul>`;
+  return fold ? `<details class="left" data-key="left" ${showLeft ? 'open' : ''}><summary class="line"><span class="nm">${plural(n, 'item')} not picked yet</span><span class="n">${fmt(loose)}</span>${CHEV}</summary>${items}</details>` : `<div data-key="left">${items}</div>`;
 }
 
-function personCard(r) {
-  const p = r.p, isMe = p.id === me, [cls, status] = statusOf(r);
-  const items = r.lines.length
-    ? `<ul class="mini-items">${r.lines.map((l) => `<li><span>${esc(l.label)}</span><span class="money">${fmt(l.cents)}</span></li>`).join('')}
-       ${r.extras.map((x) => `<li class="muted"><span>${x.label}</span><span class="money">${fmt(x.amt)}</span></li>`).join('')}</ul>`
-    : '<p class="note" style="margin:6px 0 0 50px">No items yet.</p>';
-  let acts = '';
-  let more = '';
-  if (!T.closed && !isHost) {
-    if (p.id === me) {
-      acts += `<button type="button" class="btn sm ghost" data-act="editdone">Edit my items</button>`;
-      if (r.owed > SLACK && !r.settled) acts += `<button type="button" class="btn sm soft" data-act="mine">${payLabel()}</button>`;
-    }
-  } else if (T.closed) { // someone can still pay after the tab closes, so the host can still confirm it
-    if (p.id !== HOST && p.paid != null && !p.ok) acts += `<button type="button" class="btn sm soft" data-act="confirm" data-p="${p.id}">Confirm ${fmt(p.paid)}</button>`;
-  } else {
-    const owes = !r.settled && r.owed > SLACK;
-    if (p.id !== HOST && p.paid != null && !p.ok) acts += `<button type="button" class="btn sm soft" data-act="confirm" data-p="${p.id}">Confirm ${fmt(p.paid)}</button>`;
-    else if (p.id !== HOST && p.id !== me && owes) acts += `<button type="button" class="btn sm soft" data-act="remind" data-p="${p.id}">Remind</button>`;
-    acts += `<button type="button" class="btn sm ghost" data-act="editfor" data-p="${p.id}">${p.id === me ? 'Edit my items' : 'Edit items'}</button>`;
-    if (p.id === me && !paidIt() && owes) acts += `<button type="button" class="btn sm soft" data-act="mine">${payLabel()}</button>`;
+// The tab's QR code, drawn here from the friends' link (never the host's). The encoder loads the first time it's needed.
+let qr = null;
+function qrHtml() {
+  if (!qr) import('./qr.mjs').then((x) => { if (!qr) { qr = x.qrSvg(tabLink()); renderAll(); } }, () => {});
+  return `<div class="qr-box" data-key="qr">${qr || ''}</div>`;
+}
+
+function personRow(r) {
+  const p = r.p, isMe = p.id === me, [cls, status] = statusOf(r), name = isMe ? 'You' : esc(p.name);
+  const lines = r.lines.length
+    ? `<ul class="mini">${r.lines.map((l) => `<li><span>${esc(l.label)}</span><span class="n">${fmt(l.cents)}</span></li>`).join('')}${r.extras.map((x) => `<li><span>${x.label}</span><span class="n">${fmt(x.amt)}</span></li>`).join('')}</ul>`
+    : '<p class="note">Nothing picked yet.</p>';
+  const btn = (label, act, cls_ = '') => `<button type="button" class="text ${cls_}" data-act="${act}" data-p="${p.id}">${label}</button>`;
+  const owes = !r.settled && r.owed > SLACK, unsure = isHost && p.id !== HOST && p.paid != null && !p.ok;
+  const acts = [];
+  if (isHost && !T.closed) {
+    if (isMe && !paidIt() && owes) acts.push(btn(payLabel(), 'mine', 'strong'));
+    if (p.id !== HOST && !isMe && owes) acts.push(btn('Remind', 'remind', 'strong'));
+    acts.push(btn('Change items', 'editfor'));
     if (p.id !== HOST) {
-      if (p.paid != null && !p.ok && owes && p.id !== me) more += `<button type="button" class="btn sm ghost" data-act="remind" data-p="${p.id}">Remind</button>`;
-      if (owes) more += `<button type="button" class="btn sm ghost" data-act="markpaid" data-p="${p.id}">Mark paid</button>`;
-      if (p.paid != null && r.owed > SLACK) more += `<button type="button" class="btn sm ghost" data-act="waive" data-p="${p.id}">Let the ${fmt(r.owed)} go</button>`;
-      if (p.paid != null) more += `<button type="button" class="btn sm ghost" data-act="unpaid" data-p="${p.id}">Undo payment</button>`;
-      if (p.id !== T.organizer) more += `<button type="button" class="btn sm danger" data-act="remove" data-p="${p.id}">Remove ${esc(p.name)}</button>`;
+      if (owes) acts.push(btn('Mark paid', 'markpaid'));
+      if (p.paid != null && r.owed > SLACK) acts.push(btn(`Let the ${fmt(r.owed)} go`, 'waive'));
+      if (p.paid != null) acts.push(btn('Undo payment', 'unpaid'));
+      if (p.id !== T.organizer) acts.push(btn(`Remove ${esc(p.name)}`, 'remove', 'warn'));
     }
-  }
-  const n = r.lines.length;
-  return `<div class="card person-card ${cls === 'due' && r.total ? 'due' : cls}">
-    <details class="pc" data-p="${p.id}" ${openCards.has(p.id) ? 'open' : ''}>
-    <summary class="pc-head">${av(p, 'md')}<span class="p-name"><b>${isMe ? 'You' : esc(p.name)}</b><small class="st-${cls || 'none'}">${esc(status)}${n ? ` · ${plural(n, 'item')}` : ''}</small></span><b class="money pc-total">${fmt(r.total)}</b><span class="chev" aria-hidden="true"></span></summary>
-    ${items}
-    ${r.locked ? '<p class="note" style="margin-left:50px">Locked when they paid, so later changes won’t move it.</p>' : ''}
-    </details>
-    ${acts ? `<div class="acts">${acts}${more ? `<details class="more-acts" data-p="${p.id}" ${openPeople.has(p.id) ? 'open' : ''}><summary class="btn sm ghost" aria-label="More for ${esc(p.name)}">More</summary><div class="acts">${more}</div></details>` : ''}</div>` : ''}
-  </div>`;
+  } else if (isMe && !isHost && !T.closed) acts.push(btn('Change what I had', 'editdone'));
+  return `<li class="person ${cls}" data-key="p-${p.id}"><details class="pc" data-p="${p.id}" ${openCards.has(p.id) ? 'open' : ''}>
+    <summary>${TICK}<span class="nm">${name}</span><span class="who">${status}</span>${r.total ? `<span class="n">${fmt(r.total)}</span>` : ''}</summary>
+    ${lines}${r.locked ? '<p class="note">Locked when they paid, so later changes won’t move it.</p>' : ''}${acts.length ? `<div class="links">${acts.join('')}</div>` : ''}</details>
+    ${unsure ? `<button type="button" class="text strong confirm" data-act="confirm" data-p="${p.id}">Got ${isMe ? 'your' : `${esc(p.name)}’s`} ${fmt(p.paid)}? Confirm</button>` : ''}</li>`;
 }
 
-function linesHtml(r) {
-  if (!r.lines.length) return '<p class="note">Nothing claimed yet.</p>';
-  return `<ul class="lines">${r.lines.map((l) => `<li><span>${esc(l.label)}</span><span class="money">${fmt(l.cents)}</span></li>`).join('')}
-    ${r.extras.map((x) => `<li class="muted"><span>${x.label}</span><span class="money">${fmt(x.amt)}</span></li>`).join('')}
-    <li class="tot"><span>Total</span><span class="money">${fmt(r.total)}</span></li></ul>`;
-}
-
-/* The bill: one person's page. What they had, tax, tip, the total and one way to pay. Everything else is
-   a quiet line at the bottom. It's where a friend lands, and where Pay goes. */
-const hasBill = (r) => me !== HOST && !!r && (r.total > 0 || r.p.paid != null);
-function billHtml(C) {
-  const r = C.byId[me], name = esc(r.p.name), payer = esc(T.payer.name), owes = canPay(r);
-  const ways = waysHere();
-  const already = (r.p.paid || 0), letGo = r.p.waived || 0;
-  const top = owes ? `<h1><span>${already ? `${name}, you still owe ${payer}` : `${name}, you owe ${payer}`}</span><strong class="money">${fmt(r.owed)}</strong></h1>`
-    : `<h1><span class="ok-text">✓ You’re all set, ${name}</span><strong class="money">${fmt(r.total)}</strong></h1>`;
-  const minus = (label, c) => `<li><span>${label}</span><span class="money">−${fmt(c)}</span></li>`;
-  const after = already || letGo ? `${already ? minus(`You paid${r.p.ok ? ` (${payer} confirmed it)` : ''}`, already) : ''}${letGo ? minus(`${payer} let go`, letGo) : ''}` : '';
-  const open = C.openItems.length;
-  const ask = owes && open && !T.closed && !T.pool ? `<p class="note ask">${plural(open, 'item')} on the tab ${open === 1 ? 'isn’t' : 'aren’t'} claimed. Had one? <button type="button" class="link" data-act="fixitems">Add it</button></p>` : '';
-  return `<section class="bill">${top}
-    ${linesHtml(r)}${after ? `<ul class="lines after">${after}</ul>` : ''}${ask}
-    <div class="bill-foot">${owes ? payButton(ways[0], r.owed) : ''}
-      <div class="bill-links">${owes && ways.length ? '<button type="button" class="link" data-act="ways">Pay another way</button>' : ''}
-      <button type="button" class="link" data-act="wrong">Something wrong?</button></div>${owes && ways[0] === 'zelle' ? ZELLE_NOTICE : ''}</div></section>`;
-}
-function showBill() { view = 'bill'; fixing = false; editFor = null; editReturn = null; arrangement = null; renderAll(); window.scrollTo(0, 0); }
-
-/* The dock is the one place each person's key number lives, pinned while they scroll. When that number
-   changes (a claim, a payment, a fixed line) it counts to its new value and gives a small pop, so the
-   change is seen without being looked for. Quick, and it never holds anything up. */
-let dockKey = null, dockNum = null, dockTick = 0;
-function showDock(html, key, num) {
-  $('#dock').hidden = false;
-  setHTML($('#dockIn'), html);
-  $('#dockIn').classList.toggle('bare', !html.includes('dock-sum'));
-  // The dock's solid button is the next step on every screen, so it glows. Every glow spins on one clock,
-  // so a dock rebuilt mid-spin picks up where the last one was.
-  const g = $('#dockIn > .btn:not(.ghost)');
-  if (g && !g.classList.contains('glow')) { g.classList.add('glow'); g.style.setProperty('--glow-t', `${-(performance.now() % 3200)}ms`); }
-  const el = $('#dockIn .dock-sum strong');
-  const was = dockKey === key ? dockNum : null;
-  dockKey = key; dockNum = num;
-  if (!el || num == null || was == null || was === num || still()) return;
-  const run = ++dockTick, t0 = performance.now(), ms = 260;
-  el.textContent = fmt(was); // count from the old number, not a one-frame flash of the new one
-  const step = (now) => {
-    if (run !== dockTick) return;
-    const k = Math.min(1, Math.max(0, (now - t0) / ms)), e = 1 - Math.pow(1 - k, 3); // a frame's clock can read just before t0
-    el.textContent = fmt(Math.round(was + (num - was) * e));
-    if (k < 1) requestAnimationFrame(step);
+// A friend looking at the whole tab.
+function tabPage(C) {
+  const bill = hasBill(C.byId[me]);
+  return {
+    id: 'tab', h: 'The whole tab', sub: `${esc(T.payer.name)} paid for ${forWhat()}. Tap a name to see what they had.`, hero: C.charge, label: 'Total, with tax and tip',
+    html: `<ul class="rows">${C.res.filter((r) => r.p.id !== HOST).concat(C.byId[HOST]).map((r) => personRow(r)).join('')}</ul>`,
+    go: goBtn(bill ? 'Back to your bill' : 'Pick what you had', 'tomine'),
   };
-  requestAnimationFrame(step);
-  anim(el, [{ transform: 'scale(1.08)' }, { transform: 'scale(1)' }], 'pop');
 }
+
+/* The bill: what they had, tax, tip, the total and one way to pay. It's where a friend lands, and where Pay
+   goes. It uses the same lines as picking, so what wasn't yours fades and the rest closes up into the bill. */
+const hasBill = (r) => me !== HOST && !!r && (r.total > 0 || r.p.paid != null);
+let showLines = false; // a paid bill opened up again
+function billPage(C) {
+  const r = C.byId[me], payer = esc(T.payer.name), owes = canPay(r), ways = waysHere(), paid = r.p.paid || 0, letGo = r.p.waived || 0;
+  const minus = (label, c) => `<li class="line soft"><span class="nm">${label}</span><span class="n">−${fmt(c)}</span></li>`;
+  const lines = `<ul class="rows bill">${r.lines.map((l) => { const it = T.items.find((x) => x.id === l.item); return `<li class="line" data-key="${it && T.mode !== 'even' && it.qty > 1 ? billKey(it, C) : `i${l.item}`}"><span class="nm">${esc(l.label)}</span><span class="n">${fmt(l.cents)}</span></li>`; }).join('')}
+      ${r.extras.map((x) => `<li class="line soft" data-key="x-${x.label}"><span class="nm">${x.label}</span><span class="n">${fmt(x.amt)}</span></li>`).join('')}
+      ${paid ? minus(`You paid${r.p.ok ? `, ${payer} confirmed` : ''}`, paid) : ''}${letGo ? minus(`${payer} let go`, letGo) : ''}</ul>`;
+  const wrong = '<button type="button" class="text" data-act="wrong">Something wrong?</button>';
+  if (!owes) {
+    return {
+      id: showLines ? 'paid-lines' : 'paid', cls: showLines ? '' : 'calm', h: `You and ${payer} are square ${TICK}`, sub: 'Nothing left to do.', hero: r.total,
+      label: `Paid for ${forWhat()}`,
+      html: `${showLines ? lines : ''}<div class="links" data-key="links"><button type="button" class="text" data-act="lines">${showLines ? 'Hide what you had' : 'See what you had'}</button>${wrong}</div>`,
+      under: '<a class="text" href="/">Split a bill of your own</a>',
+    };
+  }
+  const open = C.openItems.length;
+  const [go_, note] = payAction(ways[0], r.owed);
+  return {
+    id: 'bill', h: `You owe ${payer}`, sub: `For ${forWhat()}.${note ? ` ${note}` : ''}`, hero: r.owed, label: paid ? `Left after the ${fmt(paid)} you paid` : 'Tax and tip included',
+    html: `${lines}${open && !T.closed && !T.pool ? `<p class="note" data-key="open">${plural(open, 'item')} on the tab ${open === 1 ? 'isn’t' : 'aren’t'} picked. Had one? <button type="button" class="text strong" data-act="fixitems">Add it</button></p>` : ''}`,
+    go: go_, under: `${ways.length ? '<button type="button" class="text" data-act="ways">Pay another way</button>' : ''}${wrong}`,
+  };
+}
+// The line on the picking screen that a multi-item's bill line came from.
+function billKey(it, C) {
+  const solo = C.info[it.id].slots, open = solo.some((x) => !x.length), g = solo.find((x) => x.includes(me)) || [me];
+  const n = solo.filter((x) => x.join('+') === g.join('+')).length;
+  return `s${it.id}-${g.join('+') === me && !open && n === 1 ? 'open' : g.join('+')}`;
+}
+function showBill() { view = 'bill'; fixing = false; editFor = null; editReturn = null; renderAll(); }
+
 // Whether this phone's person has something to pay. A closed tab stops item changes, not payments.
 const canPay = (r) => me !== HOST && r.owed > SLACK;
-const payLabel = () => (T.payer.name.length <= 10 ? `Pay ${esc(T.payer.name)}` : 'Pay now');
-function renderDock(C) {
-  if (editFor && T.people[editFor]) {
-    const r = C.byId[editFor];
-    showDock(`<div class="dock-sum" aria-live="polite"><span>${esc(nameOf(editFor))}’s total</span><strong class="money">${fmt(r.total)}</strong><small>Tax and tip included</small></div>
-      <button type="button" class="btn" data-act="editdone">Done</button>`, 'p:' + editFor, r.total);
-    return;
-  }
-  const r = C.byId[me];
-  let left, right = '', num = null;
-  if (me === HOST) {
-    const open = Math.max(0, C.pool), owed = C.res.reduce((s, x) => s + (x.p.id === HOST || x.settled ? 0 : Math.max(0, x.owed)), 0);
-    num = C.collected;
-    left = `<span>Paid back to you</span><strong class="money">${fmt(C.collected)}</strong><small class="money">${open > SLACK ? `${fmt(open)} not claimed yet` : owed > SLACK ? `${fmt(owed)} still owed` : 'Everyone’s square'}</small>`;
-    right = T.closed ? '' : '<button type="button" class="btn" data-act="share">Share link</button>';
-  } else if (r.p.paid != null && r.owed <= SLACK) {
-    num = r.total;
-    left = `<span>You’re all set</span><strong class="money">${fmt(r.total)}</strong><small>${r.p.ok ? `${esc(T.payer.name)} confirmed it` : 'Marked as paid'}</small>`;
-    right = '<button type="button" class="btn ghost" data-act="mine">Details</button>';
-  } else if (!r.total) {
-    num = 0;
-    left = `<span>Your total</span><strong class="money">$0.00</strong><small>${T.mode === 'even' ? 'Tap items you had' : 'Tap what you had'}</small>`;
-  } else {
-    num = r.owed;
-    left = `<span>${r.p.paid != null ? 'Still to pay' : 'Your total'}</span><strong class="money">${fmt(r.owed)}</strong><small>Tax and tip included</small>`;
-    right = `<button type="button" class="btn" data-act="mine">${payLabel()}</button>`;
-  }
-  showDock(`<div class="dock-sum" aria-live="polite">${left}</div>${right}`, 'p:' + me, num);
-}
+const payLabel = () => `Pay ${esc(T.payer.name)}`;
 
 /* ---------- Sheets ---------- */
 /* GymBuddy's sheet: rises from the bottom edge on the surface spring while the scrim fades in, slides
@@ -1120,19 +1077,19 @@ if (vv) { vv.addEventListener('resize', fitSheet); vv.addEventListener('scroll',
   panel.addEventListener('touchend', end);
   panel.addEventListener('touchcancel', end);
 }
-const done = (label = 'Done') => `<button type="button" class="btn ghost wide" data-act="close-sheet">${label}</button>`;
+const done = (label = 'Done') => `<button type="button" class="text" data-act="close-sheet">${label}</button>`;
 
-// Zelle asks for this wherever its badge appears.
-const ZELLE_NOTICE = '<p class="note fine">Zelle, the Zelle related marks, and the color purple are registered trademarks or otherwise claimed by Early Warning Services, LLC.</p>';
-// The button for one way to pay, in that app's colours. With none listed, all there is to do is say you paid.
-function payButton(k, amt) {
+// One way to pay: what the button says, and a line about what it does when that isn't plain. With none
+// listed, all there is to do is say you paid.
+function payAction(k, amt, cls = 'btn') {
   const payer = esc(T.payer.name);
-  if (!k) return `<p class="note center">${T.payer.applecash ? `${payer} takes Apple Cash, which needs an iPhone.` : `${payer} hasn’t added Venmo or another app.`} Pay them however you usually do, then mark it here.</p><button type="button" class="btn wide" data-act="other">I paid ${payer}</button>`;
-  const shared = `class="btn wide pay-btn app-pay ${k}" data-act="pay" data-how="${k}" data-amt="${amt}" aria-label="Pay ${fmt(amt)} with ${PAY[k].name}"`;
-  const face = `<span class="money">Pay ${fmt(amt)}</span>${LOGOS[k]}`;
-  if (k === 'zelle') return `<button type="button" ${shared}>${face}</button><p class="note center">Copies ${esc(T.payer.zelle)}, to send with Zelle® in your bank app.</p>`;
-  if (k === 'applecash') return `<a ${shared} href="${esc(PAY[k].url(T.payer[k]))}">${face}</a><p class="note center">Opens Messages to ${payer}. Tap +, then Apple Cash.</p>`;
-  return `<a ${shared} href="${PAY[k].url(T.payer[k], amt, T.title || 'Tab')}" target="_blank" rel="noopener">${face}</a>`;
+  const key = cls === 'btn' ? 'data-key="go"' : '';
+  if (!k) return [`<button type="button" class="${cls}" ${key} data-act="other"><span>I’ve paid ${payer}</span></button>`, T.payer.applecash ? `${payer} takes Apple Cash, which needs an iPhone. Pay them however you usually do, then tap the button.` : `${payer} hasn’t added Venmo or another app. Pay them however you usually do, then tap the button.`];
+  const shared = `class="${cls}" ${key} data-act="pay" data-how="${k}" data-amt="${amt}"`;
+  const face = `<span>Pay with ${PAY[k].name}</span>`;
+  if (k === 'zelle') return [`<button type="button" ${shared}>${face}</button>`, `This copies ${esc(T.payer.zelle)}, so you can send it with Zelle® in your bank app.`];
+  if (k === 'applecash') return [`<a ${shared} href="${esc(PAY[k].url(T.payer[k]))}">${face}</a>`, `This opens Messages to ${payer}. Tap +, then Apple Cash.`];
+  return [`<a ${shared} href="${PAY[k].url(T.payer[k], amt, T.title || 'Tab')}" target="_blank" rel="noopener">${face}</a>`, ''];
 }
 function tapPay(b) {
   const amt = Number(b.dataset.amt), how = b.dataset.how;
@@ -1145,7 +1102,7 @@ function renderSheet(C) {
   const s = sheet;
   if (!s) return;
   if (s.type === 'photo') {
-    setHTML(b, `<div class="sh"><h2 id="sheetTitle">The receipt</h2><p class="sub">Pinch to zoom.</p><img class="receipt-img" src="${S.photo || ''}" alt="The receipt photo"><div class="sh-foot">${done()}</div></div>`);
+    patch(b, `<div class="sh"><h2 id="sheetTitle">The receipt</h2><p class="sub">Pinch to zoom.</p><img class="receipt-img" src="${S.photo || ''}" alt="The receipt photo"><div class="sh-foot">${done()}</div></div>`);
     return;
   }
   if (!T) return;
@@ -1159,13 +1116,18 @@ function renderSheet(C) {
     const isIn = (pid) => (even ? units(it.id, pid) > 0 : slot.includes(pid));
     const rows = order.map((pid) => {
       const p = T.people[pid], label = pid === me ? 'You' : esc(p.name);
-      return `<div class="prow">${av(p)}<span class="grow">${label}</span>
-        <button type="button" class="tick" style="--me:${pc(p)}" data-act="s-toggle" data-p="${pid}" aria-pressed="${isIn(pid)}" aria-label="${label} had ${even || it.qty < 2 ? esc(it.name) : `number ${k + 1}`}">${CHECK}</button></div>`;
+      return `<li class="item${isIn(pid) ? ' mine' : ''}"><button type="button" class="pick" data-act="s-toggle" data-p="${pid}" aria-pressed="${isIn(pid)}" aria-label="${label} had ${even || it.qty < 2 ? esc(it.name) : `number ${k + 1}`}">${TICK}<span class="nm">${label}</span></button></li>`;
     }).join('');
-    const title = `<h2 id="sheetTitle">${esc(it.name)} <span class="muted money">${fmt(it.cents)}</span></h2>`;
+    const title = `<h2 id="sheetTitle">Who had the ${esc(it.name)}?</h2>`;
     if (even || it.qty < 2) {
-      const sub = even ? 'Everyone ticked splits it evenly.' : 'Tick everyone who had it. It’s split evenly between them.';
-      setHTML(b, `<div class="sh">${title}<p class="sub">${sub}</p>${rows}<div class="sh-foot">${done()}</div></div>`);
+      const sub = even ? 'It’s split evenly between everyone ticked.' : `Tap everyone who shared it. ${fmt(it.cents)} is split evenly between them.`;
+      patch(b, `<div class="sh">${title}<p class="sub">${sub}</p><ul class="rows">${rows}</ul><div class="sh-foot">${done()}</div></div>`);
+      return;
+    }
+    if (s.ask && slot.length && !slot.includes(t)) { // tapped one that's someone else's: one question, nothing else
+      const theirs = esc(list(slot.map(shortName)));
+      patch(b, `<div class="sh"><h2 id="sheetTitle">Did ${t === me ? 'you' : esc(nameOf(t))} share this ${esc(it.name)}?</h2><p class="sub">${theirs} ${slot.length > 1 ? 'have' : 'has'} it now. Sharing splits the ${fmt(it.cents / it.qty)} evenly.</p>
+        <div class="sh-foot"><button type="button" class="btn" data-act="s-yes"><span>Yes, split it</span></button>${done('No, it’s theirs')}</div></div>`);
       return;
     }
     // Several on the receipt: how many each person had, then (optionally) who shared a single one.
@@ -1174,51 +1136,43 @@ function renderSheet(C) {
       const p = T.people[pid], label = pid === me ? 'You' : esc(p.name);
       const n = inf.slots.filter((x) => x.includes(pid)).length;
       const shared = inf.slots.filter((x) => x.length > 1 && x.includes(pid)).length;
-      return `<div class="prow">${av(p)}<span class="grow">${label}${shared ? ` <span class="muted">(${shared} shared)</span>` : ''}</span>
-        <span class="stepper"><button type="button" data-act="s-dec" data-p="${pid}" aria-label="One fewer for ${label}" ${n ? '' : 'disabled'}>−</button><output aria-label="${label} has">${n}</output><button type="button" data-act="s-inc" data-p="${pid}" aria-label="One more for ${label}" ${open ? '' : 'disabled'}>+</button></span></div>`;
+      return `<li class="line"><span class="nm">${label}${shared ? ` <span class="x">${shared} shared</span>` : ''}</span>
+        <span class="stepper"><button type="button" data-act="s-dec" data-p="${pid}" aria-label="One fewer for ${label}" ${n ? '' : 'disabled'}>−</button><output aria-label="${label} has">${n}</output><button type="button" data-act="s-inc" data-p="${pid}" aria-label="One more for ${label}" ${open ? '' : 'disabled'}>+</button></span></li>`;
     }).join('');
-    const strip = `<div class="slots sheet-slots" role="group" aria-label="Each one on the receipt">${inf.slots.map((ps, j) => {
-      const { face, style } = slotFace(ps);
-      const cls = !ps.length ? 'open' : ps.includes(t) ? 'mine' : 'taken';
-      return `<button type="button" class="slot ${cls}${ps.length > 1 ? ' shared' : ''}${s.share && j === k ? ' picked' : ''}" ${style ? `style="${style}"` : ''} data-act="s-pick" data-k="${j}" aria-pressed="${!!s.share && j === k}" aria-label="Number ${j + 1}: ${ps.length ? esc(ps.map(shortName).join(' and ')) : 'open'}. Tap to choose who shared it">${face}</button>`;
-    }).join('')}</div>`;
+    const strip = `<ul class="rows">${inf.slots.map((ps, j) => `<li><button type="button" class="line" data-act="s-pick" data-k="${j}" aria-pressed="${!!s.share && j === k}" aria-label="Number ${j + 1}: ${ps.length ? esc(list(named(ps))) : 'nobody yet'}. Tap to choose who shared it"><span class="nm">Number ${j + 1}</span><span class="who">${ps.length ? esc(list(named(ps))) : 'nobody yet'}</span></button></li>`).join('')}</ul>`;
     let share = '';
-    if (s.ask && slot.length && !slot.includes(t)) {
-      share += `<div class="banner"><p style="margin:0 0 8px">Number ${k + 1} is ${esc(slot.map(shortName).join(' and '))}’s. Did ${t === me ? 'you' : esc(nameOf(t))} share it?</p>
-        <button type="button" class="btn sm" data-act="s-yes">Yes, ${t === me ? 'I' : esc(nameOf(t))} shared it</button></div>`;
-    }
     if (s.share) {
-      share += `<h3 class="sheet-h">Who shared number ${k + 1}?</h3>${rows}
-        ${slot.length ? `<button type="button" class="btn ghost wide" data-act="s-all" style="margin-top:10px">Same people for all ${it.qty}</button>` : ''}`;
+      share += `<h3>Who shared number ${k + 1}?</h3><ul class="rows">${rows}</ul>
+        ${slot.length ? `<button type="button" class="text strong" data-act="s-all">Same people for all ${it.qty}</button>` : ''}`;
     }
-    setHTML(b, `<div class="sh">${title}
-      <p class="sub">${it.qty} on the receipt at ${fmt(it.cents / it.qty)} each. ${open ? `${open} still open.` : 'All accounted for.'}</p>
-      ${strip}
-      <h3 class="sheet-h">How many each person had</h3>${counts}
-      ${share || '<p class="note">If two people shared one, tap it above to pick who.</p>'}
+    patch(b, `<div class="sh">${title}
+      <p class="sub">${it.qty} on the receipt, ${fmt(it.cents / it.qty)} each. ${open ? `${open} not picked yet.` : 'All picked.'}</p>
+      <h3>How many each person had</h3><ul class="rows">${counts}</ul>
+      <h3>Did two people share one?</h3><p class="sub">Tap it, then tap who shared it.</p>${strip}
+      ${share}
       <div class="sh-foot">${done()}</div></div>`);
-  } else if (s.type === 'mine') { // the payer's own share; everyone else has a bill
-    const r = C.byId[me];
-    setHTML(b, `<div class="sh"><h2 id="sheetTitle">Your share <span class="money">${fmt(r.total)}</span></h2>
-      ${linesHtml(r)}<div class="sh-foot">${done('Close')}</div></div>`);
+  } else if (s.type === 'qr') {
+    patch(b, `<div class="sh"><h2 id="sheetTitle">Show this to the table</h2><p class="sub">They point their camera at it to open the tab.</p>${qrHtml()}
+      <div class="sh-foot"><button type="button" class="btn" data-act="share"><span>Send the link instead</span></button>${done()}</div></div>`);
   } else if (s.type === 'ways') {
     const r = C.byId[me];
     if (!canPay(r)) { closeSheet(); return; }
-    setHTML(b, `<div class="sh"><h2 id="sheetTitle">Pay another way</h2>
-      <div class="sh-foot">${waysHere().slice(1).map((k) => payButton(k, r.owed)).join('')}
-      <button type="button" class="btn ghost wide" data-act="other">I already paid ${esc(T.payer.name)}</button>${done('Cancel')}</div>
-      ${T.payer.zelle ? ZELLE_NOTICE : ''}</div>`);
+    const rest = waysHere().slice(1);
+    patch(b, `<div class="sh"><h2 id="sheetTitle">Pay another way</h2><p class="sub">You owe ${esc(T.payer.name)} ${fmt(r.owed)}.</p>
+      <ul class="rows">${rest.map((k) => { const [button, note] = payAction(k, r.owed, 'line'); return `<li>${button}${note ? `<p class="note">${note}</p>` : ''}</li>`; }).join('')}
+      <li><button type="button" class="line" data-act="other"><span>I’ve already paid ${esc(T.payer.name)}</span></button></li></ul>
+      <div class="sh-foot">${done('Cancel')}</div></div>`);
   } else if (s.type === 'wrong') {
-    const row = (act, label, sub) => `<button type="button" class="list-row" data-act="${act}"><span class="grow"><b>${label}</b><small class="muted">${sub}</small></span>${CHEV}</button>`;
-    setHTML(b, `<div class="sh"><h2 id="sheetTitle">Something wrong?</h2><div class="rows flat">
+    const row = (act, label, sub) => `<li><button type="button" class="line" data-act="${act}"><span class="nm">${label}<small>${sub}</small></span>${CHEV}</button></li>`;
+    patch(b, `<div class="sh"><h2 id="sheetTitle">Something wrong?</h2><ul class="rows">
       ${T.closed ? '' : row('fixitems', 'Change what I had', 'Add, remove or split an item')}
       ${showAll() ? row('seetab', 'See the whole tab', 'Everyone’s items and totals') : ''}
       ${C.byId[me].p.paid != null ? row('unpaid-me', 'Undo my payment', `You marked ${fmt(C.byId[me].p.paid)} as paid`) : ''}
-      ${isHost ? '' : row('switch', `I’m not ${esc(T.people[me].name)}`, 'Pick a different name')}</div>
+      ${isHost ? '' : row('switch', `I’m not ${esc(T.people[me].name)}`, 'Pick a different name')}</ul>
       <div class="sh-foot">${done('Close')}</div></div>`);
   } else if (s.type === 'paycheck') {
-    setHTML(b, `<div class="sh"><h2 id="sheetTitle">Did your ${wayName(s.how)} payment go through?</h2><p class="sub">Mark it so ${esc(T.payer.name)} knows you’re square.</p>
-      <div class="sh-foot"><button type="button" class="btn wide" data-act="paidyes" data-amt="${s.amt}">Yes, I paid ${fmt(s.amt)}</button>${done('Not yet')}</div></div>`);
+    patch(b, `<div class="sh"><h2 id="sheetTitle">Did your ${wayName(s.how)} payment go through?</h2><p class="sub">Saying yes tells ${esc(T.payer.name)} you’ve paid. It doesn’t send any money.</p>
+      <div class="sh-foot"><button type="button" class="btn" data-act="paidyes" data-amt="${s.amt}">Yes, I paid ${fmt(s.amt)}</button>${done('Not yet')}</div></div>`);
   } else if (s.type === 'other' || s.type === 'markpaid') {
     if (b.querySelector('#amount')) return; // keep what they're typing
     const who = s.type === 'other' ? me : s.p;
@@ -1227,31 +1181,31 @@ function renderSheet(C) {
     b.innerHTML = `<div class="sh"><h2 id="sheetTitle">${s.type === 'other' ? 'How much did you send?' : `What did ${esc(nameOf(who))} pay?`}</h2>
       <p class="sub">${s.type === 'other' ? 'Cash, Apple Cash, anything. Put in what you actually sent.' : 'Put in what they actually paid you.'}</p>
       <form id="amountForm"><label class="sr" for="amount">Amount in dollars</label>
-      <div class="adorn big"><span aria-hidden="true">$</span><input id="amount" class="in money" inputmode="decimal" value="${dollars(Math.max(0, r.owed))}" autocomplete="off"></div>
-      <div class="sh-foot"><button class="btn wide" type="submit">Save</button>${done('Cancel')}</div></form></div>`;
+      <div class="adorn"><span aria-hidden="true">$</span><input id="amount" class="in n" inputmode="decimal" value="${dollars(Math.max(0, r.owed))}" autocomplete="off"></div>
+      <div class="sh-foot"><button class="btn" type="submit">Save</button>${done('Cancel')}</div></form></div>`;
   } else if (s.type === 'close') {
-    setHTML(b, `<div class="sh"><h2 id="sheetTitle">Close the tab?</h2><p class="sub">Nobody can change their items after this. You can reopen it.</p>
-      <div class="sh-foot"><button type="button" class="btn wide" data-act="close-yes">Close the tab</button>${done('Cancel')}</div></div>`);
+    patch(b, `<div class="sh"><h2 id="sheetTitle">Close the tab?</h2><p class="sub">Nobody can change their items after this, but anyone who owes can still pay. You can reopen it.</p>
+      <div class="sh-foot"><button type="button" class="btn" data-act="close-yes">Close the tab</button>${done('Cancel')}</div></div>`);
   } else if (s.type === 'settings') {
     if (b.querySelector('#settingsForm')) return; // keep what they're typing
     b._h = null;
-    b.innerHTML = `<div class="sh"><h2 id="sheetTitle">Tab settings</h2>
+    b.innerHTML = `<div class="sh"><h2 id="sheetTitle">Name, payment and privacy</h2>
       <form id="settingsForm" autocomplete="off">
       <label class="f" for="sTitle">Name of the tab</label><input id="sTitle" class="in" maxlength="60" value="${esc(T.title || '')}">
-      <h3 class="sheet-h">How friends pay ${payerYou('you')}</h3>
-      <p class="sub">Fill in any you use. Friends get a button for each.</p>
+      <h3>How friends pay ${payerYou('you')}</h3>
+      <p class="sub">Fill in any you use. The first one becomes their pay button.</p>
       ${WAYS.map((k) => payField(k, T.payer[k])).join('')}
-      <label class="switch" style="margin-top:18px"><input type="checkbox" id="sPrivate" ${T.private ? 'checked' : ''}><span class="track" aria-hidden="true"></span><span><b>Keep totals private</b><span>Friends see only their own total, not everyone’s.</span></span></label>
-      <div class="sh-foot"><button class="btn wide" type="submit">Save</button>${done('Cancel')}</div></form>
-      <div class="sh-foot"><button type="button" class="link" data-act="copyhost">Copy the host link, to manage this tab from another phone</button><button type="button" class="link" data-act="report">See the report</button></div></div>`;
+      <label class="switch"><input type="checkbox" id="sPrivate" ${T.private ? 'checked' : ''}><span class="track" aria-hidden="true"></span><span class="nm">Keep totals private<small>Friends see only their own total.</small></span></label>
+      <div class="sh-foot"><button class="btn" type="submit">Save</button>${done('Cancel')}</div></form>
+      <div class="sh-foot"><button type="button" class="text" data-act="copyhost">Copy the host link, to manage this tab from another phone</button><button type="button" class="text" data-act="report">See the report</button></div></div>`;
   } else if (s.type === 'who') {
     if (b.querySelector('#renameInput')) return;
     const p = T.people[me];
     b._h = null;
     b.innerHTML = `<div class="sh"><h2 id="sheetTitle">You’re ${esc(p.name)}</h2><p class="sub">Fix your name, or switch if this isn’t you.</p>
       <form id="renameForm"><label class="sr" for="renameInput">Your name</label><input id="renameInput" class="in" maxlength="24" value="${esc(p.name)}">
-      <div class="sh-foot"><button class="btn wide" type="submit">Save name</button>
-      ${me === HOST ? '' : `<button type="button" class="btn ghost wide" data-act="switch">I’m not ${esc(p.name)}</button>`}${done('Close')}</div></form></div>`;
+      <div class="sh-foot"><button class="btn" type="submit">Save name</button>
+      ${me === HOST ? '' : `<button type="button" class="text" data-act="switch">I’m not ${esc(p.name)}</button>`}${done('Close')}</div></form></div>`;
   }
 }
 
@@ -1268,28 +1222,25 @@ function slotOp(op) { // itemized: take / join / leave a slot
 }
 // The tick on a single item: in or out (joining shares it with whoever has it).
 function toggleItem(it, p) {
-  popAfter = `[data-act="toggle"][data-i="${it.id}"]`;
   if (T.mode === 'even') { setUnits(it.id, p, units(it.id, p) > 0 ? 0 : 1); return; }
   const k = 0, sl = slotsNow(it);
   slotOp({ a: sl[k].includes(p) ? 'leave' : 'join', i: it.id, k, p });
 }
-const openMine = () => (me === HOST ? openSheet({ type: 'mine' }) : showBill());
-function fixItems(to = 'items') { view = to; fixing = true; arrangement = null; if (sheet) closeSheet(); renderAll(); window.scrollTo(0, 0); }
+const openMine = () => showBill();
+function fixItems(to = 'items') { view = to; fixing = true; if (sheet) closeSheet(); renderAll(); }
 function setMe(id, fromLink) {
   me = id;
   store.set('tab-me:' + tabId, id);
   if (id) beacon({ op: 'pick', p: id });
   landed = false;
-  arrangement = null;
   rememberTab();
-  if (!fromLink) { renderAll(); window.scrollTo(0, 0); }
+  if (!fromLink) renderAll();
 }
 // Back to the list of people (or to your own items), from editing someone else's.
 function editDone() {
-  const back = editReturn || (editFor && !isHost ? 'people' : null);
-  editFor = null; editReturn = null; arrangement = null;
-  if (back) view = back; else if (!isHost) view = 'items';
-  renderAll(); window.scrollTo(0, 0);
+  view = isHost || editReturn || editFor ? 'people' : 'items';
+  editFor = null; editReturn = null;
+  renderAll();
 }
 async function copyText(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); return true; } catch (e) { toast('Couldn’t copy. Long-press to copy it instead.'); return false; }
@@ -1324,32 +1275,35 @@ document.addEventListener('visibilitychange', () => {
   if (tabId && T) { poll(); if (pend.size || pendOps.length) scheduleFlush(50); }
 });
 
-app.addEventListener('click', (e) => {
-  if (!tabId || !T) return;
-  const b = e.target.closest('[data-act]'); if (!b) return;
+function pageClick(e) {
+  if (!tabId) { startClick(e); return; }
+  if (!T) return;
+  // A price or a name beside an item is part of its line.
+  const b = e.target.closest('[data-act]') || (e.target.closest('.item') || app).querySelector(':scope > .pick'); if (!b || b.disabled) return;
   const a = b.dataset.act;
   lastActivity = Date.now();
   if (a === 'pick') { setMe(b.dataset.p); return; }
-  if (a === 'view') { view = b.dataset.v; editFor = null; editReturn = null; arrangement = null; renderAll(); return; }
-  if (a === 'assignto') { editFor = b.dataset.p === me ? null : b.dataset.p; arrangement = null; renderAll(); return; }
+  if (a === 'view') { view = b.dataset.v; editFor = null; editReturn = null; renderAll(); return; }
+  if (a === 'assignto') { editFor = b.dataset.p === me ? null : b.dataset.p; renderAll(); return; }
+  if (a === 'tomine') { if (hasBill(compute_().byId[me])) showBill(); else { view = 'items'; renderAll(); } return; }
+  if (a === 'lines') { showLines = !showLines; renderAll(); return; }
   const it = b.dataset.i && T.items.find((x) => x.id === b.dataset.i);
   if (a === 'item' && it) { openSheet({ type: 'item', i: it.id }); return; }
   if (a === 'slot' && it) {
     const k = Number(b.dataset.k), t = who(), sl = slotsNow(it)[k] || [];
-    popAfter = `[data-act="slot"][data-i="${it.id}"][data-k="${k}"]`;
     if (!sl.length) slotOp({ a: 'take', i: it.id, p: t });
     else if (sl.includes(t)) slotOp({ a: 'leave', i: it.id, k, p: t });
-    else { popAfter = null; openSheet({ type: 'item', i: it.id, k, ask: true, share: true }); }
+    else openSheet({ type: 'item', i: it.id, k, ask: true });
     return;
   }
   if (a === 'toggle' && it) toggleItem(it, who());
-  if (a === 'editfor') { editFor = b.dataset.p === me ? null : b.dataset.p; editReturn = 'people'; view = 'items'; arrangement = null; renderAll(); window.scrollTo(0, 0); return; }
-  if (a === 'editdone') { if (!editFor && !isHost) { view = 'items'; arrangement = null; renderAll(); window.scrollTo(0, 0); } else editDone(); return; }
+  if (a === 'editfor') { editFor = b.dataset.p === me ? null : b.dataset.p; editReturn = 'people'; view = 'items'; renderAll(); return; }
+  if (a === 'editdone') { editDone(); return; }
   if (a === 'mine') { openMine(); return; }
   if (a === 'pay') { tapPay(b); return; }
   if (a === 'ways' || a === 'wrong' || a === 'other') { openSheet({ type: a }); return; }
   if (a === 'fixitems') { fixItems(); return; }
-  if (a === 'assign' && it) { view = 'items'; editFor = null; arrangement = null; renderAll(); openSheet({ type: 'item', i: it.id }); return; }
+  if (a === 'assign' && it) { openSheet({ type: 'item', i: it.id }); return; }
   if (a === 'pool') act({ op: 'setup', pool: b.dataset.v === 'none' ? null : b.dataset.v }, b.dataset.v === 'spread' ? 'Split across everyone who hasn’t paid' : b.dataset.v === 'cover' ? payerYou('You’re covering it', `${T.payer.name} is covering it`) : 'Undone');
   if (a === 'remind') remind(b.dataset.p);
   if (a === 'remindall') remindAll();
@@ -1360,14 +1314,17 @@ app.addEventListener('click', (e) => {
   if (a === 'remove') removePerson(b.dataset.p);
   if (a === 'share') shareLink();
   if (a === 'settings') openSheet({ type: 'settings' });
+  if (a === 'qr') openSheet({ type: 'qr' });
   if (a === 'newtab') { location.href = '/'; return; }
   if (a === 'report') window.open(`/api/report?t=${tabId}&key=${encodeURIComponent(hostKey)}`, '_blank', 'noopener');
   if (a === 'close') openSheet({ type: 'close' });
   if (a === 'reopen') act({ op: 'reopen' }, 'Tab reopened');
-});
+}
+app.addEventListener('click', pageClick);
+dockIn.addEventListener('click', pageClick);
 app.addEventListener('toggle', (e) => {
   const d = e.target;
-  if (d.classList && d.classList.contains('more-acts')) { if (d.open) openPeople.add(d.dataset.p); else openPeople.delete(d.dataset.p); }
+  if (d.classList && d.classList.contains('left')) showLeft = d.open;
   if (d.classList && d.classList.contains('pc')) { if (d.open) openCards.add(d.dataset.p); else openCards.delete(d.dataset.p); }
 }, true);
 app.addEventListener('submit', async (e) => {
@@ -1401,16 +1358,9 @@ $('#backBtn').addEventListener('click', () => {
     return;
   }
   if (T && editFor && T.people[editFor]) { editDone(); return; }
-  if (T && view === 'bill') { view = 'people'; renderAll(); return; } // only the host sees Back here
+  if (T && isHost && view !== 'people') { view = 'people'; renderAll(); return; }
   if (T && fixing && hasBill(compute_().byId[me])) { showBill(); return; }
   location.href = '/';
-});
-$('#dockIn').addEventListener('click', (e) => {
-  if (!tabId) { startClick(e); return; } // setup steps keep their next step in the dock
-  const b = e.target.closest('[data-act]'); if (!b) return;
-  if (b.dataset.act === 'mine') openMine();
-  if (b.dataset.act === 'share') shareLink();
-  if (b.dataset.act === 'editdone') editDone();
 });
 $('#sheetBody').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b || !sheet) return;
@@ -1445,7 +1395,7 @@ $('#sheetBody').addEventListener('click', (e) => {
       if (j < 0) sl.forEach((x, n) => { if (x.includes(pid)) j = n; });
       if (j >= 0) slotOp({ a: 'leave', i: it.id, k: j, p: pid });
     }
-    if (a === 's-yes') { sheet.ask = false; sheet.share = true; slotOp({ a: 'join', i: it.id, k, p: who() }); return; }
+    if (a === 's-yes') { closeSheet(); slotOp({ a: 'join', i: it.id, k, p: who() }); return; }
     if (a === 's-toggle') {
       const pid = b.dataset.p;
       if (T.mode === 'even') setUnits(it.id, pid, units(it.id, pid) > 0 ? 0 : 1);
@@ -1484,7 +1434,7 @@ window.addEventListener('popstate', (e) => {
     const step = (e.state && e.state.step) || 'photo';
     S.step = step !== 'photo' && !S.items.length ? 'photo' : step;
     if (sheet) closeSheet();
-    renderStart(); window.scrollTo(0, 0);
+    renderStart();
     return;
   }
   if (location.pathname === '/t/' + tabId) { if (sheet) closeSheet(); return; }
