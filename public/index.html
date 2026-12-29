@@ -58,6 +58,7 @@ h1:focus,h1:focus-visible{outline:none}
 .top{position:sticky;top:0;z-index:4;background:var(--bg);padding-top:env(safe-area-inset-top)}
 .top-in{max-width:480px;margin:0 auto;padding:0 24px;display:flex;align-items:center;justify-content:space-between;min-height:52px;color:var(--soft);font-size:16px}
 .brand{color:var(--ink);font-weight:600}
+.brand span{color:var(--soft);font-weight:400}
 .back-btn{display:flex;align-items:center;gap:4px;min-height:44px;margin-left:-6px;padding-right:12px}
 .me-btn{min-height:44px;max-width:50%;margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .netbar{max-width:432px;margin:0 auto 8px;padding:0 24px;color:var(--warn);font-size:15px}
@@ -233,7 +234,7 @@ dialog.sheet.exiting{display:block;z-index:20;pointer-events:none}
 </head>
 <body>
 <header class="top"><div class="top-in">
-  <span id="brand" class="brand">Apiece</span>
+  <span id="brand" class="brand">Apiece <span>— split your receipts.</span></span>
   <button id="backBtn" class="back-btn" type="button" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
   <button id="meBtn" class="me-btn" type="button" hidden></button>
 </div></header>
