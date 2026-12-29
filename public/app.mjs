@@ -238,8 +238,9 @@ function renderStart() {
   // The phone's own menu offers the camera, the photo library and files, so the button names what all three do.
   // (No `capture`: it would open the camera only, and plenty of receipts are already in someone's photos.)
   page({
-    id: 'photo', h: 'Split the bill', sub: 'Start with a photo of the receipt. Everyone picks what they had and pays you back.',
-    html: `${has ? `<h2 data-key="h-draft">Not finished</h2><ul class="rows" data-key="draft"><li class="line"><span class="nm">${esc(d.title || 'Your last receipt')}</span><button type="button" class="text" data-act="discard">Discard</button><button type="button" class="text strong" data-act="resume">Continue</button></li></ul>` : ''}
+    id: 'photo', h: 'Split the bill',
+    html: `<ol class="steps" role="list">${['Add a photo of the receipt', 'Everyone picks what they had', 'You get paid back'].map((x, k) => `<li data-key="step${k}">${x}</li>`).join('')}</ol>
+      ${has ? `<h2 data-key="h-draft">Not finished</h2><ul class="rows" data-key="draft"><li class="line"><span class="nm">${esc(d.title || 'Your last receipt')}</span><button type="button" class="text" data-act="discard">Discard</button><button type="button" class="text strong" data-act="resume">Continue</button></li></ul>` : ''}
       ${recent.length ? `<h2 data-key="h-recent">Your tabs</h2><ul class="rows">${recent.map((x) => `<li data-key="r${x.id}"><a class="line" href="/t/${x.id}"><span class="nm">${esc(x.title)}<small>${new Date(x.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${x.host ? ', you paid' : x.payer ? `, ${esc(x.payer)} paid` : ''}</small></span><span class="n">${fmt(x.charge || 0)}</span>${CHEV}</a></li>`).join('')}</ul>` : ''}`,
     go: '<input id="photo" type="file" accept="image/*" class="sr" aria-label="Photo of the receipt"><label class="btn" data-key="go" for="photo"><span>Add a photo</span></label>',
     under: '<button type="button" class="text" data-act="type">Type it in instead</button>',
